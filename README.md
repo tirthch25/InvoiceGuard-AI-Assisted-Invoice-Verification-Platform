@@ -4,7 +4,21 @@ InvoiceGuard reads supplier invoices, compares them against the **Purchase Order
 
 > **Core rule:** AI reads and suggests. Code calculates. A human decides.
 
-Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + FastAPI at `/api/*` + Neon Postgres `pgvector` + private Vercel Blob `invoiceguard-uploads`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app**.
+Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + FastAPI at `/api/*` + Neon Postgres `pgvector` + private Vercel Blob `invoiceguard-uploads`): **https://invoiceguard-rho.vercel.app**.
+
+### Public Demo Account (Synthetic Data Only)
+- **Email:** `test@invoiceguard.local`
+- **Password:** `test@ABC#`
+- **Role:** `clerk` *(can view the Dashboard, upload invoices, inspect/edit fields & re-check rules, and place invoices on hold — cannot approve/reject or access the Admin Panel)*
+
+> Note: This demo account is for fictional synthetic data only. Make sure Deployment Protection / Vercel Authentication is turned off in your Vercel project settings if you want external visitors to open the site without signing into Vercel.
+
+### Roles (Positions)
+| Role | Permissions |
+|---|---|
+| `clerk` | View Dashboard, upload invoices, inspect/edit extracted fields, re-run checks, place invoices on hold |
+| `manager` | All `clerk` permissions + **Approve** or **Reject** invoices |
+| `admin` | All `manager` permissions + **Admin Panel** (create users, change roles, add vendors, view POs & global audit log) |
 
 ---
 
