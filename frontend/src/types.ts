@@ -107,3 +107,41 @@ export interface DashboardSummary {
   by_rule: RuleSummary[];
   top_problem_suppliers: ProblemSupplier[];
 }
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  role: UserRole;
+  created_at: string;
+}
+
+export interface AdminVendor {
+  id: number;
+  name: string;
+  tax_id: string | null;
+  po_count: number;
+  invoice_count: number;
+  created_at: string;
+}
+
+export interface AdminPO {
+  id: number;
+  po_number: string;
+  vendor_id: number;
+  vendor_name: string;
+  order_date: string;
+  currency: string;
+  total_amount: string;
+  line_count: number;
+}
+
+export interface AdminAuditEntry {
+  id: number;
+  user_id: number | null;
+  user_email: string | null;
+  invoice_id: number | null;
+  action: string;
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  created_at: string;
+}

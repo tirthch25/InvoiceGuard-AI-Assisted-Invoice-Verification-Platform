@@ -1,10 +1,15 @@
 import type {
+  AdminAuditEntry,
+  AdminPO,
+  AdminUser,
+  AdminVendor,
   DashboardSummary,
   InvoiceDetail,
   InvoiceListResponse,
   InvoiceStatus,
   InvoiceUploadResponse,
   User,
+  UserRole,
 } from './types';
 
 const TOKEN_KEY = 'invoiceguard_jwt';
@@ -127,6 +132,44 @@ export async function retryInvoice(id: number): Promise<InvoiceUploadResponse> {
 
 export async function fetchDashboardSummary(): Promise<DashboardSummary> {
   return request('/dashboard/summary');
+}
+
+export async function adminListUsers(): Promise<AdminUser[]> {
+  return request('/admin/users');
+}
+
+export async function adminCreateUser(email: string, password: string, role: UserRole): Promise<AdminUser> {
+  return request('/admin/users', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, role }),
+  });
+}
+
+export async function adminUpdateUserRole(userId: number, role: UserRole): Promise<AdminUser> {
+  return request(`/admin/users/${userId}/role`, {
+    method: 'PATCH',
+    body: JSON.stringify({ role }),
+  });
+}
+
+export async function adminListVendors(): Promise<AdminVendor[]> {
+  return request('/admin/vendors');
+}
+
+export async function adminCreateVendor(name: string, taxId?: string): Promise<AdminVendor> {
+  return request('/admin/vendors', {
+    method: 'POST',
+    body: JSON.stringify({ name, tax_id: taxId?.trim() || null }),
+  });
+}
+
+export async function adminListPOs(): Promise<AdminPO[]> {
+  return request('/admin/purchase-orders');
+}
+
+export async function adminListAuditLog(action?: string): Promise<AdminAuditEntry[]> {
+  const query = action?.trim() ? `?action=${encodeURIComponent(action.trim())}` : '';
+  return request(`/admin/audit-log${query}`);
 }
 
 export async function decideInvoice(

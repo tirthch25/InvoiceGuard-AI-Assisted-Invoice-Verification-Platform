@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI, Request
 
+from app.api.admin import router as admin_router
 from app.api.auth import router as auth_router
 from app.api.dashboard import router as dashboard_router
 from app.api.invoices import router as invoices_router
@@ -12,13 +13,14 @@ settings = get_settings()
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.3.0",
+    version="0.4.0",
     description="AI-Assisted 3-way invoice verification platform.",
 )
 
 app.include_router(auth_router)
 app.include_router(invoices_router)
 app.include_router(dashboard_router)
+app.include_router(admin_router)
 
 _queue_registered = False
 

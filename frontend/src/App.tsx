@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LogOut, ShieldCheck } from 'lucide-react';
 import { fetchMe, getStoredToken, setStoredToken } from './api';
+import { AdminPanel } from './AdminPanel';
 import { Dashboard } from './Dashboard';
 import { InvoiceList } from './InvoiceList';
 import { InvoiceReview } from './InvoiceReview';
@@ -11,7 +12,7 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [view, setView] = useState<'invoices' | 'dashboard'>('invoices');
+  const [view, setView] = useState<'invoices' | 'dashboard' | 'admin'>('invoices');
 
   useEffect(() => {
     const token = getStoredToken();
@@ -80,6 +81,17 @@ export function App() {
             >
               Dashboard
             </button>
+            {user.role === 'admin' && (
+              <button
+                className={`nav-pill ${view === 'admin' ? 'active' : ''}`}
+                onClick={() => {
+                  setView('admin');
+                  setSelectedId(null);
+                }}
+              >
+                Admin
+              </button>
+            )}
           </nav>
         </div>
 
@@ -101,6 +113,8 @@ export function App() {
       <main className="container">
         {view === 'dashboard' ? (
           <Dashboard />
+        ) : view === 'admin' && user.role === 'admin' ? (
+          <AdminPanel currentUser={user} />
         ) : selectedId === null ? (
           <InvoiceList onSelect={setSelectedId} />
         ) : (
