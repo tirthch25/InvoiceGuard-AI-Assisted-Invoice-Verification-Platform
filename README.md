@@ -17,7 +17,7 @@ Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + Fas
 | Role | Permissions |
 |---|---|
 | `clerk` | View Dashboard, upload invoices, inspect/edit extracted fields, re-run checks, place invoices on hold |
-| `manager` | All `clerk` permissions + **Approve** or **Reject** invoices |
+| `manager` | All `clerk` permissions + **Approve** or **Reject** invoices + **Vendors & Orders** (register vendors, create POs, log GRNs) |
 | `admin` | All `manager` permissions + **Admin Panel** (create users, change roles, add vendors, view POs & global audit log) |
 
 ---
@@ -63,11 +63,11 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   │   └── versions/
 │   │       └── 0001_initial_schema.py
 │   ├── app/
-│   │   ├── api/                      # FastAPI routers (auth.py, invoices.py, dashboard.py, admin.py)
+│   │   ├── api/                      # FastAPI routers (auth.py, invoices.py, dashboard.py, vendors.py, procurement.py, admin.py)
 │   │   ├── core/                     # Config, DB session, JWT & bcrypt security
 │   │   ├── models/                   # SQLAlchemy ORM models (10 core tables)
 │   │   ├── rules/                    # 3-way matching (matching.py) & 8 deterministic rules (engine.py)
-│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py, extraction.py, dashboard.py, admin.py)
+│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py, extraction.py, dashboard.py, procurement.py, admin.py)
 │   │   ├── services/                 # Storage (local / private Vercel Blob), queue dispatch, extraction (pdfplumber + AI Gateway)
 │   │   ├── workers/                  # Invoice processing lifecycle & Vercel Queues subscriber
 │   │   ├── main.py                   # FastAPI entrypoint
@@ -161,6 +161,9 @@ Creates the `clerk`, `manager`, and `admin` users configured via `SEED_*` variab
 | `PATCH /invoices/{id}` | Bearer JWT | Correct extracted fields/lines, audit old/new values, and immediately re-run all 8 rules (`409` if approved/rejected) |
 | `POST /invoices/{id}/decision` | Bearer JWT | Record `approved` / `rejected` (manager/admin) or `on_hold` (any role) with optional note and audit entry |
 | `GET /dashboard/summary` | Bearer JWT | Exact DB aggregates: processed counts, open money at risk, rule breakdown, status distribution, and top 5 problem suppliers |
+| `GET /vendors`, `POST /vendors` | Manager / Admin | List and register approved vendors so future invoices link automatically |
+| `GET /purchase-orders`, `POST /purchase-orders` | Manager / Admin | List and create POs with server-computed `Decimal` line/order totals |
+| `GET /goods-receipts`, `POST /goods-receipts` | Manager / Admin | List and record Goods Receipt Notes (GRNs) linked to PO lines |
 | `GET /admin/users`, `POST /admin/users`, `PATCH /admin/users/{id}/role` | Admin JWT | List/create users (bcrypt-hashed, never returns hashes) and update roles (blocks self-demotion) |
 | `GET /admin/vendors`, `POST /admin/vendors` | Admin JWT | List vendors with PO/invoice counts and add master vendor records |
 | `GET /admin/purchase-orders` | Admin JWT | List loaded purchase orders with vendor names and line counts |

@@ -35,6 +35,9 @@ def phase3_env(tmp_path: Path, db_session: Session, monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "")
     monkeypatch.setenv("BLOB_STORE_ID", "")
     monkeypatch.setenv("USE_VERCEL_QUEUE", "false")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("AI_GATEWAY_MODEL", "")
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "")
     monkeypatch.setenv("MAX_UPLOAD_SIZE_MB", "1")
     get_settings.cache_clear()
 

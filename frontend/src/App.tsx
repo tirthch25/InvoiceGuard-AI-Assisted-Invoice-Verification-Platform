@@ -7,12 +7,13 @@ import { InvoiceList } from './InvoiceList';
 import { InvoiceReview } from './InvoiceReview';
 import { LoginForm } from './LoginForm';
 import type { User } from './types';
+import { VendorsPage } from './VendorsPage';
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [view, setView] = useState<'invoices' | 'dashboard' | 'admin'>('invoices');
+  const [view, setView] = useState<'invoices' | 'dashboard' | 'vendors' | 'admin'>('invoices');
 
   useEffect(() => {
     const token = getStoredToken();
@@ -81,6 +82,17 @@ export function App() {
             >
               Dashboard
             </button>
+            {(user.role === 'manager' || user.role === 'admin') && (
+              <button
+                className={`nav-pill ${view === 'vendors' ? 'active' : ''}`}
+                onClick={() => {
+                  setView('vendors');
+                  setSelectedId(null);
+                }}
+              >
+                Vendors &amp; Orders
+              </button>
+            )}
             {user.role === 'admin' && (
               <button
                 className={`nav-pill ${view === 'admin' ? 'active' : ''}`}
@@ -113,6 +125,8 @@ export function App() {
       <main className="container">
         {view === 'dashboard' ? (
           <Dashboard />
+        ) : view === 'vendors' && (user.role === 'manager' || user.role === 'admin') ? (
+          <VendorsPage />
         ) : view === 'admin' && user.role === 'admin' ? (
           <AdminPanel currentUser={user} />
         ) : selectedId === null ? (

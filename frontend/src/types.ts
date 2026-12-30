@@ -145,3 +145,32 @@ export interface AdminAuditEntry {
   new_value: Record<string, unknown> | null;
   created_at: string;
 }
+
+export interface POLineDetail {
+  id: number;
+  item_code: string | null;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface PODetail {
+  id: number;
+  po_number: string;
+  vendor_id: number;
+  vendor_name: string;
+  order_date: string;
+  currency: string;
+  total_amount: string;
+  lines: POLineDetail[];
+}
+
+export interface GRNRecord {
+  id: number;
+  grn_number: string;
+  po_id: number;
+  po_number: string;
+  received_date: string;
+  line_count: number;
+}

@@ -33,7 +33,7 @@ SYSTEM_PROMPT = (
     '  "po_number": string | null,\n'
     '  "invoice_number": string | null,\n'
     '  "invoice_date": "YYYY-MM-DD" | null,\n'
-    '  "currency": "USD",\n'
+    '  "currency": "3-letter ISO code from document, e.g. USD, INR, EUR, GBP",\n'
     '  "subtotal": string | null,\n'
     '  "tax_amount": string | null,\n'
     '  "total_amount": string | null,\n'

@@ -4,10 +4,12 @@ import type {
   AdminUser,
   AdminVendor,
   DashboardSummary,
+  GRNRecord,
   InvoiceDetail,
   InvoiceListResponse,
   InvoiceStatus,
   InvoiceUploadResponse,
+  PODetail,
   User,
   UserRole,
 } from './types';
@@ -132,6 +134,60 @@ export async function retryInvoice(id: number): Promise<InvoiceUploadResponse> {
 
 export async function fetchDashboardSummary(): Promise<DashboardSummary> {
   return request('/dashboard/summary');
+}
+
+export async function listVendors(): Promise<AdminVendor[]> {
+  return request('/vendors');
+}
+
+export async function createVendor(name: string, taxId?: string): Promise<AdminVendor> {
+  return request('/vendors', {
+    method: 'POST',
+    body: JSON.stringify({ name, tax_id: taxId?.trim() || null }),
+  });
+}
+
+export async function listPOs(): Promise<PODetail[]> {
+  return request('/purchase-orders');
+}
+
+export async function createPO(payload: {
+  po_number: string;
+  vendor_id: number;
+  order_date: string;
+  currency: string;
+  lines: Array<{
+    item_code: string | null;
+    description: string;
+    quantity: string;
+    unit_price: string;
+  }>;
+}): Promise<PODetail> {
+  return request('/purchase-orders', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listGRNs(): Promise<GRNRecord[]> {
+  return request('/goods-receipts');
+}
+
+export async function createGRN(payload: {
+  grn_number: string;
+  po_id: number;
+  received_date: string;
+  lines: Array<{
+    po_line_id: number | null;
+    item_code: string | null;
+    description: string;
+    quantity_received: string;
+  }>;
+}): Promise<GRNRecord> {
+  return request('/goods-receipts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function adminListUsers(): Promise<AdminUser[]> {

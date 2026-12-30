@@ -94,3 +94,23 @@ def test_admin_can_manage_users_vendors_pos_and_audit_log(client: TestClient, db
     logs = client.get("/admin/audit-log", headers=admin_h).json()
     actions = {entry["action"] for entry in logs}
     assert {"admin_user_created", "admin_role_updated", "admin_vendor_created"}.issubset(actions)
+
+
+def test_manager_can_add_vendors_but_clerk_cannot(client: TestClient, db_session: Session) -> None:
+    _, clerk_h = _make_auth(db_session, "vclerk@invoiceguard.local", UserRole.CLERK)
+    _, mgr_h = _make_auth(db_session, "vmgr@invoiceguard.local", UserRole.MANAGER)
+
+    assert client.get("/vendors").status_code == 401
+    assert client.get("/vendors", headers=clerk_h).status_code == 403
+    assert (
+        client.post("/vendors", headers=clerk_h, json={"name": "Nope", "tax_id": "TX-NOPE"}).status_code == 403
+    )
+
+    created = client.post(
+        "/vendors",
+        headers=mgr_h,
+        json={"name": "TechVision Distributors Pvt Ltd", "tax_id": "27AABCT1234F1Z5"},
+    )
+    assert created.status_code == 201
+    assert created.json()["tax_id"] == "27AABCT1234F1Z5"
+    assert len(client.get("/vendors", headers=mgr_h).json()) == 1

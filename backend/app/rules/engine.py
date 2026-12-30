@@ -194,7 +194,7 @@ def _check_low_confidence(
     reasons: list[str] = []
 
     if invoice.vendor_id is None:
-        reasons.append("missing vendor")
+        reasons.append("vendor not found in database")
     if not invoice.invoice_number:
         reasons.append("missing invoice_number")
     if invoice.invoice_date is None:
