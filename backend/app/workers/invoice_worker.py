@@ -15,6 +15,7 @@ from app.models.enums import InvoiceStatus
 from app.models.invoice import Invoice, InvoiceLine
 from app.models.purchase_order import PurchaseOrder
 from app.models.vendor import Vendor
+from app.rules.engine import run_and_save_flags
 from app.schemas.extraction import ExtractedInvoice
 from app.services.extraction import extract_invoice_fields
 from app.services.storage import read_invoice_file
@@ -127,7 +128,14 @@ async def process_invoice(
                 )
             )
 
-            # Phase 5 will plug deterministic 3-way matching rules here.
+            # Phase 5: run all 8 deterministic 3-way matching rules and save flags.
+            saved_flags = run_and_save_flags(
+                db,
+                invoice,
+                extraction_missing=extraction.missing_fields,
+                extraction_ungrounded=extraction.ungrounded_fields,
+            )
+
             invoice.status = InvoiceStatus.NEEDS_REVIEW
             invoice.updated_at = datetime.now(timezone.utc)
             db.add(
@@ -140,6 +148,8 @@ async def process_invoice(
                         "status": InvoiceStatus.NEEDS_REVIEW.value,
                         "bytes_verified": len(file_bytes),
                         "content_type": content_type,
+                        "flag_count": len(saved_flags),
+                        "flag_rules": sorted({f.rule for f in saved_flags}),
                     },
                 )
             )

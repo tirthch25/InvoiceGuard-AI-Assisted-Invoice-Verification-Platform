@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     ai_request_timeout_seconds: float = 45.0
     extraction_min_text_chars: int = 30
 
+    price_tolerance_pct: str = "0.02"
+    arithmetic_tolerance: str = "0.02"
+    near_duplicate_days: int = 7
+
     seed_clerk_email: str = ""
     seed_clerk_password: str = ""
     seed_manager_email: str = ""

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -21,9 +23,12 @@ from app.core.security import get_current_user
 from app.models.audit_log import AuditLog
 from app.models.enums import InvoiceStatus
 from app.models.flag import Flag
-from app.models.invoice import Invoice
+from app.models.invoice import Invoice, InvoiceLine
+from app.models.purchase_order import PurchaseOrder
 from app.models.user import User
+from app.rules.engine import run_and_save_flags
 from app.schemas.invoice import (
+    InvoiceCorrectionRequest,
     InvoiceDetailResponse,
     InvoiceListResponse,
     InvoiceSummaryResponse,
@@ -151,25 +156,7 @@ def list_invoices(
     )
 
 
-@router.get("/{invoice_id}", response_model=InvoiceDetailResponse)
-def get_invoice(
-    invoice_id: int,
-    _current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> InvoiceDetailResponse:
-    """Return full details for a single invoice including lines, flags, and audit log."""
-    invoice = db.scalar(
-        select(Invoice)
-        .options(
-            selectinload(Invoice.lines),
-            selectinload(Invoice.flags),
-            selectinload(Invoice.audit_entries),
-        )
-        .where(Invoice.id == invoice_id)
-    )
-    if invoice is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
-
+def _to_detail(invoice: Invoice) -> InvoiceDetailResponse:
     return InvoiceDetailResponse(
         id=invoice.id,
         original_filename=invoice.original_filename,
@@ -191,6 +178,138 @@ def get_invoice(
         flags=invoice.flags,
         audit_entries=sorted(invoice.audit_entries, key=lambda e: e.created_at),
     )
+
+
+@router.get("/{invoice_id}", response_model=InvoiceDetailResponse)
+def get_invoice(
+    invoice_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InvoiceDetailResponse:
+    """Return full details for a single invoice including lines, flags, and audit log."""
+    invoice = db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.flags),
+            selectinload(Invoice.audit_entries),
+        )
+        .where(Invoice.id == invoice_id)
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+
+    return _to_detail(invoice)
+
+
+@router.patch("/{invoice_id}", response_model=InvoiceDetailResponse)
+def correct_invoice(
+    invoice_id: int,
+    payload: InvoiceCorrectionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InvoiceDetailResponse:
+    """Apply human corrections to extracted fields, audit old/new values, and re-run rules."""
+    invoice = db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.flags),
+            selectinload(Invoice.audit_entries),
+        )
+        .where(Invoice.id == invoice_id)
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+    if invoice.status in {InvoiceStatus.APPROVED, InvoiceStatus.REJECTED}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot edit an invoice that is already {invoice.status.value}.",
+        )
+
+    updates = payload.model_dump(exclude_unset=True)
+    old_values: dict[str, str | int | None] = {}
+    new_values: dict[str, str | int | None] = {}
+
+    if "po_number" in updates:
+        raw_po = updates.pop("po_number")
+        old_values["po_id"] = invoice.po_id
+        if raw_po:
+            po = db.scalar(
+                select(PurchaseOrder).where(func.lower(PurchaseOrder.po_number) == raw_po.strip().lower())
+            )
+            if po is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Purchase order '{raw_po}' not found.",
+                )
+            invoice.po_id = po.id
+        else:
+            invoice.po_id = None
+        new_values["po_id"] = invoice.po_id
+
+    for field in (
+        "vendor_id",
+        "po_id",
+        "invoice_number",
+        "invoice_date",
+        "currency",
+        "subtotal",
+        "tax_amount",
+        "total_amount",
+    ):
+        if field in updates:
+            prev = getattr(invoice, field)
+            val = updates[field]
+            if field == "currency" and isinstance(val, str):
+                val = val.strip().upper()
+            old_values[field] = str(prev) if prev is not None else None
+            new_values[field] = str(val) if val is not None else None
+            setattr(invoice, field, val)
+
+    if "lines" in updates and payload.lines is not None:
+        old_values["line_count"] = len(invoice.lines)
+        invoice.lines.clear()
+        for ln in payload.lines:
+            invoice.lines.append(
+                InvoiceLine(
+                    item_code=ln.item_code,
+                    description=ln.description,
+                    quantity=ln.quantity,
+                    unit_price=ln.unit_price,
+                    line_total=ln.line_total,
+                )
+            )
+        new_values["line_count"] = len(payload.lines)
+
+    flags = run_and_save_flags(db, invoice)
+    invoice.status = InvoiceStatus.NEEDS_REVIEW
+    invoice.updated_at = datetime.now(timezone.utc)
+    new_values["flag_rules"] = ",".join(sorted({f.rule for f in flags}))
+
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            invoice_id=invoice.id,
+            action="invoice_corrected",
+            old_value=old_values,
+            new_value=new_values,
+        )
+    )
+    db.commit()
+
+    refreshed = db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.flags),
+            selectinload(Invoice.audit_entries),
+        )
+        .where(Invoice.id == invoice_id)
+        .execution_options(populate_existing=True)
+    )
+    assert refreshed is not None
+    return _to_detail(refreshed)
 
 
 @router.get("/{invoice_id}/file")

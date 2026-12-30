@@ -16,7 +16,7 @@ Live API deployment (Vercel Services Beta + Neon Postgres `pgvector` + private V
 | 2 | Synthetic data generator: 200 unique invoices (150 tune / 50 unseen held-out test) with answer key | Complete |
 | 3 | Invoice upload API (`POST /invoices`), list/detail/file/retry, private Vercel Blob storage, and background worker (`uploaded → processing → needs_review / failed`) | Complete |
 | 4 | Text extraction (`pdfplumber`), Vercel AI Gateway / Ollama vision & structured extraction, Pydantic `Decimal` validation, prompt-injection fencing, and source-text grounding checks | Complete |
-| 5 | Deterministic 3-way matching (`exact → fuzzy → pgvector embeddings`) and all 8 rules + unit tests | Planned |
+| 5 | Deterministic 3-way matching (`exact → fuzzy → embedding` hook), all 8 rules (`Decimal` math), unit tests, and `PATCH /invoices/{id}` correction + re-check | Complete |
 | 6 | React + TypeScript review UI (side-by-side document & fields, decisions, audit log) | Planned |
 | 7 | Dashboard summary (`GET /dashboard/summary`) | Planned |
 | 8 | Evaluation scoring script, CI checks, and final benchmark report | Planned |
@@ -52,7 +52,7 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   │   ├── api/                      # FastAPI routers (auth.py, invoices.py)
 │   │   ├── core/                     # Config, DB session, JWT & bcrypt security
 │   │   ├── models/                   # SQLAlchemy ORM models (10 core tables)
-│   │   ├── rules/                    # Phase 5: deterministic 3-way matching rules
+│   │   ├── rules/                    # 3-way matching (matching.py) & 8 deterministic rules (engine.py)
 │   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py, extraction.py)
 │   │   ├── services/                 # Storage (local / private Vercel Blob), queue dispatch, extraction (pdfplumber + AI Gateway)
 │   │   ├── workers/                  # Invoice processing lifecycle & Vercel Queues subscriber
@@ -143,9 +143,9 @@ Creates the `clerk`, `manager`, and `admin` users configured via `SEED_*` variab
 | `GET /invoices/{id}` | Bearer JWT | Full invoice details including line items, flags, and audit history |
 | `GET /invoices/{id}/file` | Bearer JWT | Stream the stored original PDF/image securely (`X-Content-Type-Options: nosniff`; never exposes a public Blob URL) |
 | `POST /invoices/{id}/retry` | Bearer JWT | Reset a `failed` invoice to `uploaded` and re-enqueue processing (`409` if not failed) |
+| `PATCH /invoices/{id}` | Bearer JWT | Correct extracted fields/lines, audit old/new values, and immediately re-run all 8 rules (`409` if approved/rejected) |
 
-### Planned Endpoints (Phases 4–7)
-- `PATCH /invoices/{id}` — correct extracted fields and re-run checks
+### Planned Endpoints (Phases 6–7)
 - `POST /invoices/{id}/decision` — approve, reject, or put on hold (audited)
 - `GET /dashboard/summary` — aggregate metrics
 

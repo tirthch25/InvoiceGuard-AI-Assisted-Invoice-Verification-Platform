@@ -6,9 +6,30 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import InvoiceStatus
+
+
+class InvoiceLineCorrection(BaseModel):
+    item_code: str | None = Field(default=None, max_length=64)
+    description: str = Field(min_length=1, max_length=500)
+    quantity: Decimal | None = None
+    unit_price: Decimal | None = None
+    line_total: Decimal | None = None
+
+
+class InvoiceCorrectionRequest(BaseModel):
+    vendor_id: int | None = None
+    po_id: int | None = None
+    po_number: str | None = Field(default=None, max_length=64)
+    invoice_number: str | None = Field(default=None, max_length=128)
+    invoice_date: date | None = None
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    subtotal: Decimal | None = None
+    tax_amount: Decimal | None = None
+    total_amount: Decimal | None = None
+    lines: list[InvoiceLineCorrection] | None = None
 
 
 class InvoiceLineResponse(BaseModel):
