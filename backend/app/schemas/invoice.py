@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import InvoiceStatus
+
+
+class DecisionRequest(BaseModel):
+    decision: Literal["approved", "rejected", "on_hold"]
+    note: str | None = Field(default=None, max_length=500)
 
 
 class InvoiceLineCorrection(BaseModel):

@@ -315,3 +315,46 @@ def test_patch_invoice_corrects_fields_and_clears_flags(client: TestClient, db_s
     inv.status = InvoiceStatus.APPROVED
     db_session.commit()
     assert client.patch(f"/invoices/{inv.id}", headers=headers, json={"total_amount": "251.00"}).status_code == 409
+
+
+def test_decision_rbac_lifecycle_and_audit_log(client: TestClient, db_session: Session) -> None:
+    clerk = User(email="clerk-dec@invoiceguard.local", password_hash=hash_password("pw"), role=UserRole.CLERK)
+    manager = User(email="mgr-dec@invoiceguard.local", password_hash=hash_password("pw"), role=UserRole.MANAGER)
+    db_session.add_all([clerk, manager])
+    db_session.flush()
+    clerk_headers = {"Authorization": f"Bearer {create_access_token(str(clerk.id), clerk.role.value)}"}
+    mgr_headers = {"Authorization": f"Bearer {create_access_token(str(manager.id), manager.role.value)}"}
+
+    vendor, po, _ = _seed_po_and_grn(db_session, po_number="PO-2026-300")
+    inv = _make_invoice(db_session, vendor_id=vendor.id, po_id=po.id, inv_num="INV-DEC-1", file_hash="8" * 64)
+
+    # Clerk cannot approve or reject (403), but CAN put on hold
+    assert (
+        client.post(f"/invoices/{inv.id}/decision", headers=clerk_headers, json={"decision": "approved"}).status_code
+        == 403
+    )
+    hold_resp = client.post(
+        f"/invoices/{inv.id}/decision",
+        headers=clerk_headers,
+        json={"decision": "on_hold", "note": "Waiting on warehouse confirmation"},
+    )
+    assert hold_resp.status_code == 200
+    assert hold_resp.json()["status"] == "on_hold"
+
+    # Manager approves held invoice -> audited
+    approve_resp = client.post(
+        f"/invoices/{inv.id}/decision",
+        headers=mgr_headers,
+        json={"decision": "approved", "note": "Verified with receiving"},
+    )
+    assert approve_resp.status_code == 200
+    body = approve_resp.json()
+    assert body["status"] == "approved"
+    actions = [e["action"] for e in body["audit_entries"]]
+    assert actions == ["invoice_on_hold", "invoice_approved"]
+
+    # Cannot decide again once approved (409)
+    assert (
+        client.post(f"/invoices/{inv.id}/decision", headers=mgr_headers, json={"decision": "rejected"}).status_code
+        == 409
+    )

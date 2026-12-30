@@ -4,7 +4,7 @@ InvoiceGuard reads supplier invoices, compares them against the **Purchase Order
 
 > **Core rule:** AI reads and suggests. Code calculates. A human decides.
 
-Live API deployment (Vercel Services Beta + Neon Postgres `pgvector` + private Vercel Blob `invoiceguard-uploads`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app** (`/health`, `/docs`, `/auth/login`, `/invoices`).
+Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + FastAPI at `/api/*` + Neon Postgres `pgvector` + private Vercel Blob `invoiceguard-uploads`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app**.
 
 ---
 
@@ -17,7 +17,7 @@ Live API deployment (Vercel Services Beta + Neon Postgres `pgvector` + private V
 | 3 | Invoice upload API (`POST /invoices`), list/detail/file/retry, private Vercel Blob storage, and background worker (`uploaded → processing → needs_review / failed`) | Complete |
 | 4 | Text extraction (`pdfplumber`), Vercel AI Gateway / Ollama vision & structured extraction, Pydantic `Decimal` validation, prompt-injection fencing, and source-text grounding checks | Complete |
 | 5 | Deterministic 3-way matching (`exact → fuzzy → embedding` hook), all 8 rules (`Decimal` math), unit tests, and `PATCH /invoices/{id}` correction + re-check | Complete |
-| 6 | React + TypeScript review UI (side-by-side document & fields, decisions, audit log) | Planned |
+| 6 | Decision API (`POST /invoices/{id}/decision`, RBAC + audit trail) and React + TypeScript review UI (login, upload queue, side-by-side document viewer, field correction, flags, decisions, audit history) deployed together via Vercel Services (Beta) | Complete |
 | 7 | Dashboard summary (`GET /dashboard/summary`) | Planned |
 | 8 | Evaluation scoring script, CI checks, and final benchmark report | Planned |
 
@@ -144,9 +144,9 @@ Creates the `clerk`, `manager`, and `admin` users configured via `SEED_*` variab
 | `GET /invoices/{id}/file` | Bearer JWT | Stream the stored original PDF/image securely (`X-Content-Type-Options: nosniff`; never exposes a public Blob URL) |
 | `POST /invoices/{id}/retry` | Bearer JWT | Reset a `failed` invoice to `uploaded` and re-enqueue processing (`409` if not failed) |
 | `PATCH /invoices/{id}` | Bearer JWT | Correct extracted fields/lines, audit old/new values, and immediately re-run all 8 rules (`409` if approved/rejected) |
+| `POST /invoices/{id}/decision` | Bearer JWT | Record `approved` / `rejected` (manager/admin) or `on_hold` (any role) with optional note and audit entry |
 
-### Planned Endpoints (Phases 6–7)
-- `POST /invoices/{id}/decision` — approve, reject, or put on hold (audited)
+### Planned Endpoints (Phase 7)
 - `GET /dashboard/summary` — aggregate metrics
 
 ---

@@ -28,6 +28,7 @@ from app.models.purchase_order import PurchaseOrder
 from app.models.user import User
 from app.rules.engine import run_and_save_flags
 from app.schemas.invoice import (
+    DecisionRequest,
     InvoiceCorrectionRequest,
     InvoiceDetailResponse,
     InvoiceListResponse,
@@ -294,6 +295,72 @@ def correct_invoice(
             action="invoice_corrected",
             old_value=old_values,
             new_value=new_values,
+        )
+    )
+    db.commit()
+
+    refreshed = db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.flags),
+            selectinload(Invoice.audit_entries),
+        )
+        .where(Invoice.id == invoice_id)
+        .execution_options(populate_existing=True)
+    )
+    assert refreshed is not None
+    return _to_detail(refreshed)
+
+
+@router.post("/{invoice_id}/decision", response_model=InvoiceDetailResponse)
+def decide_invoice(
+    invoice_id: int,
+    payload: DecisionRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> InvoiceDetailResponse:
+    """Record a human decision (approved, rejected, or on_hold) with full audit history."""
+    if payload.decision in {"approved", "rejected"} and current_user.role.value not in {"manager", "admin"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only managers or admins can approve or reject invoices.",
+        )
+
+    invoice = db.scalar(
+        select(Invoice)
+        .options(
+            selectinload(Invoice.lines),
+            selectinload(Invoice.flags),
+            selectinload(Invoice.audit_entries),
+        )
+        .where(Invoice.id == invoice_id)
+    )
+    if invoice is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invoice not found.")
+
+    if invoice.status not in {InvoiceStatus.NEEDS_REVIEW, InvoiceStatus.ON_HOLD}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot decide an invoice in status '{invoice.status.value}'.",
+        )
+
+    previous_status = invoice.status.value
+    new_status = InvoiceStatus(payload.decision)
+    invoice.status = new_status
+    invoice.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        AuditLog(
+            user_id=current_user.id,
+            invoice_id=invoice.id,
+            action=f"invoice_{payload.decision}",
+            old_value={"status": previous_status},
+            new_value={
+                "status": new_status.value,
+                "note": (payload.note or "").strip() or None,
+                "actor_email": current_user.email,
+            },
         )
     )
     db.commit()

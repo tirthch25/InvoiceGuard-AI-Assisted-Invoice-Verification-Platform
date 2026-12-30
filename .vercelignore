@@ -14,8 +14,9 @@ uploads
 backend/uploads
 data
 evaluation
-frontend
 tests
+frontend/node_modules
+frontend/dist
 docker-compose.yml
 .dockerignore
 INVOICEGUARD_PROJECT_REPORT.md
