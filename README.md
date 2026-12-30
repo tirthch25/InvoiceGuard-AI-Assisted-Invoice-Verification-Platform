@@ -15,7 +15,7 @@ Live API deployment (Vercel Services Beta + Neon Postgres `pgvector` + private V
 | 1 | Docker Compose, PostgreSQL (`pgvector`), Redis, SQLAlchemy models, Alembic migration, JWT login & roles | Complete |
 | 2 | Synthetic data generator: 200 unique invoices (150 tune / 50 unseen held-out test) with answer key | Complete |
 | 3 | Invoice upload API (`POST /invoices`), list/detail/file/retry, private Vercel Blob storage, and background worker (`uploaded → processing → needs_review / failed`) | Complete |
-| 4 | Text extraction (`pdfplumber` / Tesseract OCR) and LLM structured extraction + Pydantic validation | Planned |
+| 4 | Text extraction (`pdfplumber`), Vercel AI Gateway / Ollama vision & structured extraction, Pydantic `Decimal` validation, prompt-injection fencing, and source-text grounding checks | Complete |
 | 5 | Deterministic 3-way matching (`exact → fuzzy → pgvector embeddings`) and all 8 rules + unit tests | Planned |
 | 6 | React + TypeScript review UI (side-by-side document & fields, decisions, audit log) | Planned |
 | 7 | Dashboard summary (`GET /dashboard/summary`) | Planned |
@@ -53,8 +53,8 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   │   ├── core/                     # Config, DB session, JWT & bcrypt security
 │   │   ├── models/                   # SQLAlchemy ORM models (10 core tables)
 │   │   ├── rules/                    # Phase 5: deterministic 3-way matching rules
-│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py)
-│   │   ├── services/                 # Storage (local / private Vercel Blob), queue dispatch
+│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py, extraction.py)
+│   │   ├── services/                 # Storage (local / private Vercel Blob), queue dispatch, extraction (pdfplumber + AI Gateway)
 │   │   ├── workers/                  # Invoice processing lifecycle & Vercel Queues subscriber
 │   │   ├── main.py                   # FastAPI entrypoint
 │   │   └── seed.py                   # Idempotent dev user seeder
@@ -113,6 +113,11 @@ Default local host ports (bound to `127.0.0.1` only):
 | FastAPI (`backend`) | `http://127.0.0.1:8002` | `8000` |
 
 Override ports in `.env` (`POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`) if any conflict with other local apps.
+
+### AI Extraction Env Vars (Optional until enabled)
+- `AI_GATEWAY_MODEL` — left empty by default so no credits are spent until configured (e.g., `google/gemini-2.5-flash` or `openai/gpt-4o-mini` via Vercel AI Gateway).
+- On Vercel, OIDC authentication (`VERCEL_OIDC_TOKEN`) is injected automatically.
+- For offline local runs with Ollama, set `AI_GATEWAY_BASE_URL=http://localhost:11434/v1` and `AI_GATEWAY_MODEL=<your-ollama-model>`.
 
 ### 3. Seed local test accounts
 ```powershell

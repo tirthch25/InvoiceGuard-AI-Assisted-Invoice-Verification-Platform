@@ -83,7 +83,7 @@ def test_batch_upload_processes_to_needs_review_and_streams_file(
     body = detail.json()
     assert body["status"] == InvoiceStatus.NEEDS_REVIEW.value
     actions = [entry["action"] for entry in body["audit_entries"]]
-    assert actions == ["invoice_uploaded", "invoice_processed"]
+    assert actions == ["invoice_uploaded", "invoice_extracted", "invoice_processed"]
 
     # Stream original file back securely
     file_resp = client.get(f"/invoices/{first_id}/file", headers=headers)

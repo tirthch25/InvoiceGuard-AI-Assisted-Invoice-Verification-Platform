@@ -1,4 +1,4 @@
-"""Invoice processing worker (Phase 3 lifecycle; Phases 4-5 plug in OCR, LLM, and rules)."""
+"""Invoice processing worker (Phase 3 lifecycle + Phase 4 PDF/LLM extraction)."""
 
 from __future__ import annotations
 
@@ -6,12 +6,17 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.database import SessionLocal
 from app.models.audit_log import AuditLog
 from app.models.enums import InvoiceStatus
-from app.models.invoice import Invoice
+from app.models.invoice import Invoice, InvoiceLine
+from app.models.purchase_order import PurchaseOrder
+from app.models.vendor import Vendor
+from app.schemas.extraction import ExtractedInvoice
+from app.services.extraction import extract_invoice_fields
 from app.services.storage import read_invoice_file
 
 TERMINAL_STATUSES = frozenset(
@@ -23,11 +28,60 @@ TERMINAL_STATUSES = frozenset(
 )
 
 
+def _match_vendor(db: Session, extracted: ExtractedInvoice) -> Vendor | None:
+    if extracted.vendor_tax_id:
+        by_tax = db.scalar(
+            select(Vendor).where(func.lower(Vendor.tax_id) == extracted.vendor_tax_id.strip().lower())
+        )
+        if by_tax is not None:
+            return by_tax
+    if extracted.vendor_name:
+        return db.scalar(
+            select(Vendor).where(func.lower(Vendor.name) == extracted.vendor_name.strip().lower())
+        )
+    return None
+
+
+def _match_po(db: Session, extracted: ExtractedInvoice) -> PurchaseOrder | None:
+    if not extracted.po_number:
+        return None
+    return db.scalar(
+        select(PurchaseOrder).where(func.lower(PurchaseOrder.po_number) == extracted.po_number.strip().lower())
+    )
+
+
+def _apply_extraction(db: Session, invoice: Invoice, extracted: ExtractedInvoice) -> None:
+    vendor = _match_vendor(db, extracted)
+    po = _match_po(db, extracted)
+
+    invoice.vendor_id = vendor.id if vendor is not None else None
+    invoice.po_id = po.id if po is not None else None
+    invoice.invoice_number = extracted.invoice_number
+    invoice.invoice_date = extracted.invoice_date
+    invoice.currency = extracted.currency
+    invoice.subtotal = extracted.subtotal
+    invoice.tax_amount = extracted.tax_amount
+    invoice.total_amount = extracted.total_amount
+
+    # Replace existing lines idempotently on retry
+    invoice.lines.clear()
+    for ln in extracted.lines:
+        invoice.lines.append(
+            InvoiceLine(
+                item_code=ln.item_code,
+                description=ln.description,
+                quantity=ln.quantity,
+                unit_price=ln.unit_price,
+                line_total=ln.line_total,
+            )
+        )
+
+
 async def process_invoice(
     invoice_id: int,
     session_factory: sessionmaker[Session] | None = None,
 ) -> InvoiceStatus | None:
-    """Run the invoice lifecycle: uploaded -> processing -> needs_review (or failed).
+    """Run the invoice lifecycle: uploaded -> processing -> extract -> needs_review (or failed).
 
     Idempotent: ignores missing invoices and invoices already in a human decision state.
     """
@@ -51,7 +105,29 @@ async def process_invoice(
             if not file_bytes:
                 raise ValueError("Stored invoice file is empty.")
 
-            # Phases 4 & 5 will plug text/OCR extraction, LLM parsing, and 3-way rules here.
+            extraction = await extract_invoice_fields(file_bytes, content_type)
+            if extraction.data is not None:
+                _apply_extraction(db, invoice, extraction.data)
+
+            db.add(
+                AuditLog(
+                    user_id=None,
+                    invoice_id=invoice.id,
+                    action="invoice_extracted",
+                    old_value=None,
+                    new_value={
+                        "method": extraction.method,
+                        "model": extraction.model,
+                        "source_text_chars": len(extraction.source_text),
+                        "line_count": len(extraction.data.lines) if extraction.data else 0,
+                        "missing_fields": extraction.missing_fields,
+                        "ungrounded_fields": extraction.ungrounded_fields,
+                        "warnings": extraction.warnings,
+                    },
+                )
+            )
+
+            # Phase 5 will plug deterministic 3-way matching rules here.
             invoice.status = InvoiceStatus.NEEDS_REVIEW
             invoice.updated_at = datetime.now(timezone.utc)
             db.add(

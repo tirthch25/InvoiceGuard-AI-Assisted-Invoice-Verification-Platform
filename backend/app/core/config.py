@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     invoice_queue_topic: str = "invoice-processing"
     use_vercel_queue: bool = False
 
+    ai_gateway_base_url: str = "https://ai-gateway.vercel.sh/v1"
+    ai_gateway_api_key: str = ""
+    ai_gateway_model: str = ""
+    vercel_oidc_token: str = ""
+    ai_request_timeout_seconds: float = 45.0
+    extraction_min_text_chars: int = 30
+
     seed_clerk_email: str = ""
     seed_clerk_password: str = ""
     seed_manager_email: str = ""
