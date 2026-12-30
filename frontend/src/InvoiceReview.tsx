@@ -64,8 +64,8 @@ export function InvoiceReview({ invoiceId, user, onBack }: Props) {
     setLines(data.lines.map((l) => ({ ...l })));
   }
 
-  async function loadAll() {
-    setLoading(true);
+  async function loadAll(silent = false) {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await getInvoice(invoiceId);
@@ -73,13 +73,24 @@ export function InvoiceReview({ invoiceId, user, onBack }: Props) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load invoice.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
   useEffect(() => {
     void loadAll();
   }, [invoiceId]);
+
+  // Auto-poll while this invoice is uploaded/processing so Retry updates automatically
+  useEffect(() => {
+    if (!invoice || (invoice.status !== 'uploaded' && invoice.status !== 'processing')) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void loadAll(true);
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [invoice?.status, invoiceId]);
 
   useEffect(() => {
     let activeUrl: string | null = null;
@@ -223,6 +234,11 @@ export function InvoiceReview({ invoiceId, user, onBack }: Props) {
 
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-ok">{notice}</div>}
+      {(invoice.status === 'uploaded' || invoice.status === 'processing') && (
+        <div className="alert alert-info">
+          Processing invoice with AI extraction &amp; 3-way matching rules — this screen refreshes automatically.
+        </div>
+      )}
       {invoice.error_message && (
         <div className="alert alert-error">
           <strong>Processing error:</strong> {invoice.error_message}
