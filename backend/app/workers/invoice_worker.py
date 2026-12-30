@@ -43,17 +43,30 @@ def _match_vendor(db: Session, extracted: ExtractedInvoice) -> Vendor | None:
     return None
 
 
-def _match_po(db: Session, extracted: ExtractedInvoice) -> PurchaseOrder | None:
-    if not extracted.po_number:
-        return None
-    return db.scalar(
-        select(PurchaseOrder).where(func.lower(PurchaseOrder.po_number) == extracted.po_number.strip().lower())
-    )
+def _match_po(
+    db: Session,
+    extracted: ExtractedInvoice,
+    vendor: Vendor | None = None,
+) -> PurchaseOrder | None:
+    if extracted.po_number:
+        return db.scalar(
+            select(PurchaseOrder).where(func.lower(PurchaseOrder.po_number) == extracted.po_number.strip().lower())
+        )
+    # Fallback for supplier invoices that omit a PO number: match exact PO-{invoice_number} for the same vendor.
+    if vendor is not None and extracted.invoice_number:
+        ref_po = f"PO-{extracted.invoice_number.strip()}"
+        return db.scalar(
+            select(PurchaseOrder).where(
+                PurchaseOrder.vendor_id == vendor.id,
+                func.lower(PurchaseOrder.po_number) == ref_po.lower(),
+            )
+        )
+    return None
 
 
 def _apply_extraction(db: Session, invoice: Invoice, extracted: ExtractedInvoice) -> None:
     vendor = _match_vendor(db, extracted)
-    po = _match_po(db, extracted)
+    po = _match_po(db, extracted, vendor=vendor)
 
     invoice.vendor_id = vendor.id if vendor is not None else None
     invoice.po_id = po.id if po is not None else None

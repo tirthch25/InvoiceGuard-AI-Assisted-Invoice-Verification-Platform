@@ -74,6 +74,38 @@ def test_resolve_llm_config_supports_gemini_api_key(monkeypatch: pytest.MonkeyPa
         get_settings.cache_clear()
 
 
+def test_match_po_falls_back_to_vendor_ref_po_when_po_number_blank(db_session: Session) -> None:
+    v = Vendor(name="TechVision", tax_id="27AABCT1234F1Z5")
+    db_session.add(v)
+    db_session.flush()
+    po = PurchaseOrder(
+        po_number="PO-51109301",
+        vendor_id=v.id,
+        order_date=date(2023, 7, 1),
+        currency="INR",
+        total_amount=Decimal("100.00"),
+    )
+    db_session.add(po)
+    db_session.commit()
+
+    extracted = parse_llm_json(
+        json.dumps(
+            {
+                "vendor_name": "TechVision",
+                "vendor_tax_id": "27AABCT1234F1Z5",
+                "po_number": None,
+                "invoice_number": "51109301",
+                "invoice_date": "2023-07-03",
+                "total_amount": "100.00",
+                "lines": [],
+            }
+        )
+    )
+    matched = worker_module._match_po(db_session, extracted, vendor=v)
+    assert matched is not None
+    assert matched.id == po.id
+
+
 def test_parse_llm_json_rejects_bad_data() -> None:
     with pytest.raises((ValueError, ValidationError)):
         parse_llm_json('{"total_amount": "not-a-number", "lines": []}')
