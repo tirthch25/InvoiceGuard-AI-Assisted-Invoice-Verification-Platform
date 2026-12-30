@@ -3,7 +3,7 @@
 Never loads answer_key data into the database.
 
 Usage (from repo root):
-    python -m data_generator.load_to_db --data-dir data_generator/output
+    python -m data.load_to_db --data-dir data/output
 """
 
 from __future__ import annotations
@@ -122,7 +122,7 @@ def load_catalog_to_db(data_dir: Path) -> dict[str, int]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Load synthetic CSV catalog into PostgreSQL.")
-    parser.add_argument("--data-dir", type=Path, default=Path("data_generator/output"))
+    parser.add_argument("--data-dir", type=Path, default=Path("data/output"))
     args = parser.parse_args()
     added = load_catalog_to_db(args.data_dir)
     print("Loaded new records:", added)

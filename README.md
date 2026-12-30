@@ -4,7 +4,7 @@ InvoiceGuard reads supplier invoices, compares them against the **Purchase Order
 
 > **Core rule:** AI reads and suggests. Code calculates. A human decides.
 
-Live Phase 1 API deployment (Vercel Services Beta + Neon Postgres `pgvector`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app** (`/health`, `/docs`, `/auth/login`). See [INVOICEGUARD_PROJECT_REPORT.md](INVOICEGUARD_PROJECT_REPORT.md) for the original blueprint.
+Live Phase 1 API deployment (Vercel Services Beta + Neon Postgres `pgvector`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app** (`/health`, `/docs`, `/auth/login`).
 
 ---
 
@@ -61,7 +61,7 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   ├── tests/                        # Backend pytest suite (models, auth)
 │   ├── alembic.ini
 │   └── Dockerfile                    # Python 3.12 container (uses root requirements.txt)
-├── data_generator/
+├── data/
 │   ├── output/                       # Gitignored generated data (created by generate.py)
 │   │   ├── answer_key/               # tune.csv (150), tune_lines.csv, test.csv (50), test_lines.csv, summary.csv
 │   │   ├── catalog/                  # vendors.csv, purchase_orders.csv, po_lines.csv, goods_receipts.csv, grn_lines.csv
@@ -83,8 +83,7 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 ├── docker-compose.yml                # Local db (pgvector), redis, and backend services
 ├── pyproject.toml                    # Project dependencies (Vercel uv), pytest, and ruff config
 ├── requirements.txt                  # Single Python requirements file for local pip / Docker
-├── vercel.json                       # Vercel Services (Beta) deployment config
-└── INVOICEGUARD_PROJECT_REPORT.md    # Original project specification
+└── vercel.json                       # Vercel Services (Beta) deployment config
 ```
 
 ---
@@ -162,7 +161,7 @@ Invoice statuses: `uploaded` → `processing` → `needs_review` → `approved` 
 
 ## Synthetic Dataset (Phase 2)
 
-All generated data is 100% fictional, stored in `data_generator/output/` (gitignored, **19.18 MB** total across 210 files — CSVs are ~0.24 MB combined), and split with **zero leakage** between tuning and held-out test sets:
+All generated data is 100% fictional, stored in `data/output/` (gitignored, **19.18 MB** total across 210 files — CSVs are ~0.24 MB combined), and split with **zero leakage** between tuning and held-out test sets:
 
 - **24 unique vendors:** 18 strictly in `tune`, 6 unseen vendors strictly in `test`.
 - **160 POs (572 lines) & 160 GRNs (572 lines)** with disjoint numbers and duplicate families.
@@ -174,13 +173,13 @@ All generated data is 100% fictional, stored in `data_generator/output/` (gitign
 
 ### Regenerate dataset
 ```powershell
-backend\.venv\Scripts\python.exe -m data_generator.generate --seed 42
+backend\.venv\Scripts\python.exe -m data.generate --seed 42
 ```
 
 ### Load catalog (vendors, POs, GRNs) from CSV into PostgreSQL
 ```powershell
 $env:DATABASE_URL="postgresql+psycopg://<user>:<password>@127.0.0.1:5433/<db>"
-backend\.venv\Scripts\python.exe -m data_generator.load_to_db
+backend\.venv\Scripts\python.exe -m data.load_to_db
 ```
 (`load_to_db.py` never loads `answer_key/` CSV files into the database.)
 

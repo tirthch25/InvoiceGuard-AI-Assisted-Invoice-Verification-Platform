@@ -13,7 +13,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
 from reportlab.pdfgen import canvas
 
-from data_generator.catalog import BUYER_ADDRESS, BUYER_COMPANY
+from data.catalog import BUYER_ADDRESS, BUYER_COMPANY
 
 LAYOUTS: tuple[str, ...] = (
     "classic_grid",

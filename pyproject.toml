@@ -38,7 +38,7 @@ exclude = [
     ".git",
     ".venv",
     "backend/.venv",
-    "data_generator/output",
+    "data/output",
     "uploads",
 ]
 

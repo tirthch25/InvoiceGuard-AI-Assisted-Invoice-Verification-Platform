@@ -1,6 +1,6 @@
 # Evaluation (Phase 8)
 
-Planned scoring scripts that evaluate InvoiceGuard against the synthetic answer key generated in `data_generator/output/answer_key/`:
+Planned scoring scripts that evaluate InvoiceGuard against the synthetic answer key generated in `data/output/answer_key/`:
 - Tune on `tune.jsonl` (150 invoices)
 - Final untouched score on `test.jsonl` (50 held-out invoices from unseen vendors)
 

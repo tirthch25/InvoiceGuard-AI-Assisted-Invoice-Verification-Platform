@@ -12,7 +12,6 @@ backend/.venv
 venv
 node_modules
 uploads
-data
-data_generator/output
+data/output
 evaluation/outputs
 INVOICEGUARD_PROJECT_REPORT.md

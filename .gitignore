@@ -6,9 +6,11 @@
 
 # Local uploads & generated artifacts
 uploads/
-data/
-data_generator/output/
+data/output/
 evaluation/outputs/
+
+# Private project notes (kept local only)
+INVOICEGUARD_PROJECT_REPORT.md
 
 # Python
 __pycache__/

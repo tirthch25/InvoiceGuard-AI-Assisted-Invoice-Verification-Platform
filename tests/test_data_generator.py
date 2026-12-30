@@ -5,7 +5,7 @@ from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
-from data_generator.generate import SPLIT_PLAN, generate_dataset
+from data.generate import SPLIT_PLAN, generate_dataset
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:

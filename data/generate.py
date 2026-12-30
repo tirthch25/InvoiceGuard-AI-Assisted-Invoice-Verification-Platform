@@ -1,7 +1,7 @@
 """Generate 200 unique synthetic invoices with a zero-leakage 150 tune / 50 test split.
 
 Usage:
-    python -m data_generator.generate --seed 42 --output-dir data_generator/output
+    python -m data.generate --seed 42 --output-dir data/output
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
-from data_generator.catalog import ITEMS_BY_INDUSTRY, UNKNOWN_ITEMS, VENDORS, VendorTemplate
-from data_generator.renderers import LAYOUTS, RenderInvoice, RenderLine, render_pdf, render_scan_png
+from data.catalog import ITEMS_BY_INDUSTRY, UNKNOWN_ITEMS, VENDORS, VendorTemplate
+from data.renderers import LAYOUTS, RenderInvoice, RenderLine, render_pdf, render_scan_png
 
 SPLIT_PLAN: dict[str, dict[str, int]] = {
     "tune": {
@@ -1104,7 +1104,7 @@ def generate_dataset(output_dir: Path, seed: int = 42) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate synthetic InvoiceGuard dataset.")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility.")
-    parser.add_argument("--output-dir", type=Path, default=Path("data_generator/output"), help="Output directory.")
+    parser.add_argument("--output-dir", type=Path, default=Path("data/output"), help="Output directory.")
     args = parser.parse_args()
 
     manifest = generate_dataset(output_dir=args.output_dir, seed=args.seed)
