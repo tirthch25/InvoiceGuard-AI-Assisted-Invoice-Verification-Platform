@@ -4,7 +4,7 @@ InvoiceGuard reads supplier invoices, compares them against the **Purchase Order
 
 > **Core rule:** AI reads and suggests. Code calculates. A human decides.
 
-Live Phase 1 API deployment (Vercel Services Beta + Neon Postgres `pgvector`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app** (`/health`, `/docs`, `/auth/login`).
+Live API deployment (Vercel Services Beta + Neon Postgres `pgvector` + private Vercel Blob `invoiceguard-uploads`, protected by Vercel Authentication): **https://invoiceguard-rho.vercel.app** (`/health`, `/docs`, `/auth/login`, `/invoices`).
 
 ---
 
@@ -14,7 +14,7 @@ Live Phase 1 API deployment (Vercel Services Beta + Neon Postgres `pgvector`, pr
 |---|---|---|
 | 1 | Docker Compose, PostgreSQL (`pgvector`), Redis, SQLAlchemy models, Alembic migration, JWT login & roles | Complete |
 | 2 | Synthetic data generator: 200 unique invoices (150 tune / 50 unseen held-out test) with answer key | Complete |
-| 3 | Invoice upload API (`POST /invoices`) and Redis + Celery background worker | Planned |
+| 3 | Invoice upload API (`POST /invoices`), list/detail/file/retry, private Vercel Blob storage, and background worker (`uploaded → processing → needs_review / failed`) | Complete |
 | 4 | Text extraction (`pdfplumber` / Tesseract OCR) and LLM structured extraction + Pydantic validation | Planned |
 | 5 | Deterministic 3-way matching (`exact → fuzzy → pgvector embeddings`) and all 8 rules + unit tests | Planned |
 | 6 | React + TypeScript review UI (side-by-side document & fields, decisions, audit log) | Planned |
@@ -49,13 +49,13 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   │   └── versions/
 │   │       └── 0001_initial_schema.py
 │   ├── app/
-│   │   ├── api/                      # FastAPI routers (auth.py)
+│   │   ├── api/                      # FastAPI routers (auth.py, invoices.py)
 │   │   ├── core/                     # Config, DB session, JWT & bcrypt security
 │   │   ├── models/                   # SQLAlchemy ORM models (10 core tables)
 │   │   ├── rules/                    # Phase 5: deterministic 3-way matching rules
-│   │   ├── schemas/                  # Pydantic request/response schemas (auth.py)
-│   │   ├── services/                 # Phase 3-5: storage, OCR, LLM, matching services
-│   │   ├── workers/                  # Phase 3+: Celery worker tasks
+│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py)
+│   │   ├── services/                 # Storage (local / private Vercel Blob), queue dispatch
+│   │   ├── workers/                  # Invoice processing lifecycle & Vercel Queues subscriber
 │   │   ├── main.py                   # FastAPI entrypoint
 │   │   └── seed.py                   # Idempotent dev user seeder
 │   ├── tests/                        # Backend pytest suite (models, auth)
@@ -126,17 +126,20 @@ Creates the `clerk`, `manager`, and `admin` users configured via `SEED_*` variab
 
 ---
 
-## Implemented API Endpoints (Phase 1)
+## Implemented API Endpoints (Phases 1–3)
 
 | Method & Path | Auth | Purpose |
 |---|---|---|
 | `GET /health` | None | Liveness check (`{"status": "ok"}`) |
 | `POST /auth/login` | None | Exchange email & password for a JWT bearer token + user role |
 | `GET /auth/me` | Bearer JWT | Return the currently authenticated user |
+| `POST /invoices` | Bearer JWT | Upload one or more PDF/PNG/JPG invoices (`202 Accepted`), validate magic bytes/size, hash SHA-256, store in private Vercel Blob or local disk, queue processing |
+| `GET /invoices` | Bearer JWT | Paginated list of invoices (newest first) with `?status=` filter and `flag_count` |
+| `GET /invoices/{id}` | Bearer JWT | Full invoice details including line items, flags, and audit history |
+| `GET /invoices/{id}/file` | Bearer JWT | Stream the stored original PDF/image securely (`X-Content-Type-Options: nosniff`; never exposes a public Blob URL) |
+| `POST /invoices/{id}/retry` | Bearer JWT | Reset a `failed` invoice to `uploaded` and re-enqueue processing (`409` if not failed) |
 
-### Planned Endpoints (Phases 3–7)
-- `POST /invoices` — upload invoice files
-- `GET /invoices`, `GET /invoices/{id}` — list and inspect invoices
+### Planned Endpoints (Phases 4–7)
 - `PATCH /invoices/{id}` — correct extracted fields and re-run checks
 - `POST /invoices/{id}/decision` — approve, reject, or put on hold (audited)
 - `GET /dashboard/summary` — aggregate metrics

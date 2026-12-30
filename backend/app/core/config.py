@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 60
 
     upload_dir: str = "./uploads"
+    max_upload_size_mb: int = 10
+
+    blob_store_id: str = ""
+    blob_read_write_token: str = ""
+    invoice_queue_topic: str = "invoice-processing"
+    use_vercel_queue: bool = False
 
     seed_clerk_email: str = ""
     seed_clerk_password: str = ""
@@ -30,6 +36,11 @@ class Settings(BaseSettings):
     seed_manager_password: str = ""
     seed_admin_email: str = ""
     seed_admin_password: str = ""
+
+    @property
+    def use_vercel_blob(self) -> bool:
+        """Use private Vercel Blob whenever store credentials are configured."""
+        return bool(self.blob_read_write_token.strip() or self.blob_store_id.strip())
 
     @property
     def sqlalchemy_database_url(self) -> str:
