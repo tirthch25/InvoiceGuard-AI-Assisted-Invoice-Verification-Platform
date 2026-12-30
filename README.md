@@ -33,7 +33,7 @@ Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + Fas
 | 5 | Deterministic 3-way matching (`exact → fuzzy → embedding` hook), all 8 rules (`Decimal` math), unit tests, and `PATCH /invoices/{id}` correction + re-check | Complete |
 | 6 | Decision API (`POST /invoices/{id}/decision`, RBAC + audit trail) and React + TypeScript review UI (login, upload queue, side-by-side document viewer, field correction, flags, decisions, audit history) deployed together via Vercel Services (Beta) | Complete |
 | 7 | Dashboard summary API (`GET /dashboard/summary`), live React Dashboard, and admin-only **Admin Panel** (users, roles, vendors, POs, global audit log) | Complete |
-| 8 | Evaluation scoring script, CI checks, and final benchmark report | Planned |
+| 8 | Evaluation scoring harness (`evaluation/score.py`), measured held-out results, GitHub Actions CI workflow (`.github/workflows/ci.yml`), and complete README | Complete |
 
 ---
 
@@ -84,7 +84,8 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   ├── generate.py                   # Deterministic 200-invoice dataset generator (PDF/PNG + CSV)
 │   ├── load_to_db.py                 # Loads CSV catalog (never answer_key) into DB
 │   └── renderers.py                  # 4 PDF layouts (ReportLab) + scan simulator (Pillow)
-├── evaluation/                       # Phase 8: scoring scripts against answer key
+├── evaluation/                       # Scoring harness (score.py) against CSV answer keys
+├── .github/workflows/                # GitHub Actions CI (ruff, pytest, tsc + vite build)
 ├── frontend/                         # Phase 6: React + TypeScript web interface
 │   └── src/
 ├── tests/                            # All pytest tests (auth, models, data generator)
@@ -206,6 +207,25 @@ $env:DATABASE_URL="postgresql+psycopg://<user>:<password>@127.0.0.1:5433/<db>"
 backend\.venv\Scripts\python.exe -m data.load_to_db
 ```
 (`load_to_db.py` never loads `answer_key/` CSV files into the database.)
+
+---
+
+## Measured Results (Deterministic Rules Engine)
+
+Evaluated with `backend\.venv\Scripts\python.exe -m evaluation.score --split test` against the **untouched 50-invoice held-out split** from 6 unseen vendors (fuzzy matcher tuned strictly on `tune`).
+
+> **Scope note:** Rule precision/recall below are measured using **ground-truth extracted fields** from `data/output/answer_key/`. End-to-end LLM extraction field accuracy is not yet measured because `AI_GATEWAY_MODEL` is left disabled until you opt into live API spend.
+
+| Measure | Tune (150) | Held-out Test (50, unseen vendors) |
+|---|---:|---:|
+| Recall (faulty invoices caught) | **100.0%** (`96/96`) | **100.0%** (`32/32`) |
+| Precision (flagged invoices that were real) | **100.0%** (`96/96`) | **96.97%** (`32/33`) |
+| F1 Score | **100.0%** | **98.46%** |
+| Clean False-Positive Rate | **0.0%** (`0/54`) | **5.56%** (`1/18`) |
+| Avg Rule Check Time | `6.72 ms/invoice` | `12.93 ms/invoice` |
+| `pdfplumber` Text Extraction | `114/114 PDFs` (`22.47 ms/PDF`) | `37/37 PDFs` (`23.36 ms/PDF`) |
+
+Per-rule recall on held-out `test` (50): **100%** across all 8 rules (`price`, `quantity`, `unknown_item`, `missing_po`, `exact_duplicate`, `near_duplicate`, `arithmetic`, `low_confidence`); precision **100%** on 6 rules, `80.0%` on `unknown_item` (`1` uncertain match FP), and `75.0%` on `low_confidence` (`1` uncertain match FP).
 
 ---
 

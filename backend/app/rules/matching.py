@@ -39,10 +39,19 @@ _SYNONYMS: dict[str, str] = {
     "pr": "pair",
     "nyloc": "nylon lock",
     "borosil": "borosilicate",
+    "cap": "capacitor",
+    "ipa": "isopropyl alcohol",
+    "1k": "1000",
+    "1p": "single pole",
+    "cordless": "wireless",
+    "carton": "box",
+    "eyewear": "glasses",
+    "filter": "filtered",
+    "kraft": "brown",
 }
 
-FUZZY_MATCH_THRESHOLD = Decimal("0.62")
-FUZZY_UNCERTAIN_THRESHOLD = Decimal("0.42")
+FUZZY_MATCH_THRESHOLD = Decimal("0.52")
+FUZZY_UNCERTAIN_THRESHOLD = Decimal("0.38")
 EMBEDDING_MATCH_THRESHOLD = Decimal("0.80")
 
 
@@ -84,16 +93,22 @@ def _fuzzy_score(left: str, right: str) -> Decimal:
     if not norm_l or not norm_r:
         return Decimal("0.0000")
 
+    tokens_l = norm_l.split()
+    tokens_r = norm_r.split()
+    sorted_l = " ".join(sorted(set(tokens_l)))
+    sorted_r = " ".join(sorted(set(tokens_r)))
     seq_ratio = SequenceMatcher(None, norm_l, norm_r).ratio()
-    set_l = set(norm_l.split())
-    set_r = set(norm_r.split())
+    sort_ratio = SequenceMatcher(None, sorted_l, sorted_r).ratio()
+
+    set_l = set(tokens_l)
+    set_r = set(tokens_r)
     overlap = len(set_l & set_r)
     union = len(set_l | set_r) or 1
     jaccard = overlap / union
     # Token recall rewards concise abbreviations like "IPA 99% Reagent 4L"
     recall = overlap / (min(len(set_l), len(set_r)) or 1)
 
-    blended = (0.45 * seq_ratio) + (0.25 * jaccard) + (0.30 * recall)
+    blended = (0.20 * seq_ratio) + (0.30 * sort_ratio) + (0.20 * jaccard) + (0.30 * recall)
     return Decimal(str(blended)).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
 
 
