@@ -10,6 +10,7 @@ Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + Fas
 - **Email:** `test@invoiceguard.local`
 - **Password:** `test@ABC#`
 - **Role:** `clerk` *(can view the Dashboard, upload invoices, inspect/edit fields & re-check rules, and place invoices on hold — cannot approve/reject or access the Admin Panel)*
+- **Sample invoices to try:** Download test PDFs from [High-Quality OCR-Ready Invoice PDFs (Kaggle)](https://www.kaggle.com/datasets/devp1866/high-quality-ocr-ready-invoice-pdfs) and upload them on the **Invoices** page. *(External invoices are expected to flag `missing_po` and `vendor not found in database` unless you add a matching vendor/PO first.)*
 
 > Note: This demo account is for fictional synthetic data only. Make sure Deployment Protection / Vercel Authentication is turned off in your Vercel project settings if you want external visitors to open the site without signing into Vercel.
 
