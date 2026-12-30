@@ -1,0 +1,18 @@
+# Exclude local/generated files from Docker build context
+.git
+.env
+.env.*
+!.env.example
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+backend/.venv
+.venv
+venv
+node_modules
+uploads
+data
+data_generator/output
+evaluation/outputs
+INVOICEGUARD_PROJECT_REPORT.md

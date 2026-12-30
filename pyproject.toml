@@ -1,0 +1,47 @@
+[project]
+name = "invoiceguard"
+version = "0.1.0"
+description = "AI-Assisted 3-way invoice verification platform"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "uvicorn>=0.32,<1.0",
+    "sqlalchemy>=2.0.36,<3.0",
+    "alembic>=1.14,<2.0",
+    "psycopg[binary]>=3.2,<4.0",
+    "pgvector>=0.3.6,<1.0",
+    "pydantic>=2.10,<3.0",
+    "pydantic-settings>=2.6,<3.0",
+    "pyjwt>=2.10,<3.0",
+    "bcrypt>=4.2,<5.0",
+]
+
+[project.optional-dependencies]
+generator = [
+    "reportlab>=4.2,<5.0",
+    "pillow>=11.0,<13.0",
+]
+dev = [
+    "pytest>=8.3,<9.0",
+    "httpx>=0.28,<1.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["backend", "."]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+exclude = [
+    ".git",
+    ".venv",
+    "backend/.venv",
+    "data_generator/output",
+    "uploads",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E501"]
