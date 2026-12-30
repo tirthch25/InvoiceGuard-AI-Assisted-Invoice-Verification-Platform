@@ -17,6 +17,12 @@ import type {
 const TOKEN_KEY = 'invoiceguard_jwt';
 const API_BASE = '/api';
 
+let onUnauthorized: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
 export function getStoredToken(): string | null {
   return window.localStorage.getItem(TOKEN_KEY);
 }
@@ -49,6 +55,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (!res.ok) {
+    if (res.status === 401 && path !== '/auth/login' && onUnauthorized) {
+      setStoredToken(null);
+      onUnauthorized();
+    }
     let message = `Request failed (${res.status})`;
     try {
       const data = await res.json();
@@ -97,6 +107,10 @@ export async function fetchInvoiceFile(id: number): Promise<{ url: string; conte
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {
+    if (res.status === 401 && onUnauthorized) {
+      setStoredToken(null);
+      onUnauthorized();
+    }
     throw new ApiError(res.status, `Could not load document (${res.status})`);
   }
   const contentType = res.headers.get('content-type') || 'application/octet-stream';

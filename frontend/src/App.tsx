@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { LogOut, ShieldCheck } from 'lucide-react';
-import { fetchMe, getStoredToken, setStoredToken } from './api';
+import { fetchMe, getStoredToken, setStoredToken, setUnauthorizedHandler } from './api';
 import { AdminPanel } from './AdminPanel';
 import { Dashboard } from './Dashboard';
 import { InvoiceList } from './InvoiceList';
@@ -12,8 +12,19 @@ import { VendorsPage } from './VendorsPage';
 export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [view, setView] = useState<'invoices' | 'dashboard' | 'vendors' | 'admin'>('invoices');
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setUser(null);
+      setSelectedId(null);
+      setView('invoices');
+      setSessionMessage('Your session expired. Please sign in again.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
 
   useEffect(() => {
     const token = getStoredToken();
@@ -29,11 +40,13 @@ export function App() {
 
   function handleLogin(token: string, loggedInUser: User) {
     setStoredToken(token);
+    setSessionMessage(null);
     setUser(loggedInUser);
   }
 
   function handleLogout() {
     setStoredToken(null);
+    setSessionMessage(null);
     setUser(null);
     setSelectedId(null);
   }
@@ -43,7 +56,7 @@ export function App() {
   }
 
   if (!user) {
-    return <LoginForm onSuccess={handleLogin} />;
+    return <LoginForm onSuccess={handleLogin} sessionMessage={sessionMessage} />;
   }
 
   return (

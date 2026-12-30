@@ -5,9 +5,10 @@ import type { User } from './types';
 
 interface Props {
   onSuccess: (token: string, user: User) => void;
+  sessionMessage?: string | null;
 }
 
-export function LoginForm({ onSuccess }: Props) {
+export function LoginForm({ onSuccess, sessionMessage }: Props) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -40,6 +41,7 @@ export function LoginForm({ onSuccess }: Props) {
           AI-assisted 3-way invoice verification. Sign in with your clerk, manager, or admin account to review invoices.
         </p>
 
+        {sessionMessage && !error && <div className="alert alert-info">{sessionMessage}</div>}
         {error && <div className="alert alert-error">{error}</div>}
 
         <form onSubmit={handleSubmit}>
