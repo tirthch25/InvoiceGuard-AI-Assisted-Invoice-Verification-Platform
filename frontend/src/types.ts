@@ -80,3 +80,30 @@ export interface InvoiceUploadResponse {
   invoice: InvoiceSummary;
   dispatch_mode: string;
 }
+
+export interface RuleSummary {
+  rule: string;
+  flag_count: number;
+  invoice_count: number;
+  amount_at_risk: string;
+}
+
+export interface ProblemSupplier {
+  vendor_id: number | null;
+  vendor_name: string;
+  flagged_invoices: number;
+  flag_count: number;
+  amount_at_risk: string;
+}
+
+export interface DashboardSummary {
+  total_invoices: number;
+  invoices_processed: number;
+  total_flagged_invoices: number;
+  total_flags: number;
+  total_invoiced_amount: string;
+  total_money_at_risk: string;
+  by_status: Record<string, number>;
+  by_rule: RuleSummary[];
+  top_problem_suppliers: ProblemSupplier[];
+}

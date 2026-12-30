@@ -1,4 +1,5 @@
 import type {
+  DashboardSummary,
   InvoiceDetail,
   InvoiceListResponse,
   InvoiceStatus,
@@ -122,6 +123,10 @@ export async function patchInvoice(id: number, payload: CorrectionPayload): Prom
 
 export async function retryInvoice(id: number): Promise<InvoiceUploadResponse> {
   return request(`/invoices/${id}/retry`, { method: 'POST' });
+}
+
+export async function fetchDashboardSummary(): Promise<DashboardSummary> {
+  return request('/dashboard/summary');
 }
 
 export async function decideInvoice(

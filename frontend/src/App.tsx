@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { LogOut, ShieldCheck } from 'lucide-react';
 import { fetchMe, getStoredToken, setStoredToken } from './api';
+import { Dashboard } from './Dashboard';
 import { InvoiceList } from './InvoiceList';
 import { InvoiceReview } from './InvoiceReview';
 import { LoginForm } from './LoginForm';
@@ -10,6 +11,7 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [view, setView] = useState<'invoices' | 'dashboard'>('invoices');
 
   useEffect(() => {
     const token = getStoredToken();
@@ -46,7 +48,14 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-left">
-          <div className="brand-mark" style={{ cursor: 'pointer' }} onClick={() => setSelectedId(null)}>
+          <div
+            className="brand-mark"
+            style={{ cursor: 'pointer' }}
+            onClick={() => {
+              setView('invoices');
+              setSelectedId(null);
+            }}
+          >
             <div className="brand-icon" style={{ width: 30, height: 30 }}>
               <ShieldCheck size={17} />
             </div>
@@ -54,12 +63,21 @@ export function App() {
           </div>
           <nav style={{ display: 'flex', gap: 4 }}>
             <button
-              className={`nav-pill ${selectedId === null ? 'active' : ''}`}
-              onClick={() => setSelectedId(null)}
+              className={`nav-pill ${view === 'invoices' ? 'active' : ''}`}
+              onClick={() => {
+                setView('invoices');
+                setSelectedId(null);
+              }}
             >
               Invoices
             </button>
-            <button className="nav-pill" disabled title="Coming in Phase 7">
+            <button
+              className={`nav-pill ${view === 'dashboard' ? 'active' : ''}`}
+              onClick={() => {
+                setView('dashboard');
+                setSelectedId(null);
+              }}
+            >
               Dashboard
             </button>
           </nav>
@@ -81,7 +99,9 @@ export function App() {
       </header>
 
       <main className="container">
-        {selectedId === null ? (
+        {view === 'dashboard' ? (
+          <Dashboard />
+        ) : selectedId === null ? (
           <InvoiceList onSelect={setSelectedId} />
         ) : (
           <InvoiceReview invoiceId={selectedId} user={user} onBack={() => setSelectedId(null)} />

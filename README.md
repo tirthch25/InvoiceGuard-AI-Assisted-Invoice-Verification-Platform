@@ -18,7 +18,7 @@ Live full-stack deployment (**Vercel Services Beta**: React/Vite UI at `/` + Fas
 | 4 | Text extraction (`pdfplumber`), Vercel AI Gateway / Ollama vision & structured extraction, Pydantic `Decimal` validation, prompt-injection fencing, and source-text grounding checks | Complete |
 | 5 | Deterministic 3-way matching (`exact → fuzzy → embedding` hook), all 8 rules (`Decimal` math), unit tests, and `PATCH /invoices/{id}` correction + re-check | Complete |
 | 6 | Decision API (`POST /invoices/{id}/decision`, RBAC + audit trail) and React + TypeScript review UI (login, upload queue, side-by-side document viewer, field correction, flags, decisions, audit history) deployed together via Vercel Services (Beta) | Complete |
-| 7 | Dashboard summary (`GET /dashboard/summary`) | Planned |
+| 7 | Dashboard summary API (`GET /dashboard/summary`) and live React Dashboard (KPIs, flags by rule, status breakdown, top problem suppliers) | Complete |
 | 8 | Evaluation scoring script, CI checks, and final benchmark report | Planned |
 
 ---
@@ -49,11 +49,11 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 │   │   └── versions/
 │   │       └── 0001_initial_schema.py
 │   ├── app/
-│   │   ├── api/                      # FastAPI routers (auth.py, invoices.py)
+│   │   ├── api/                      # FastAPI routers (auth.py, invoices.py, dashboard.py)
 │   │   ├── core/                     # Config, DB session, JWT & bcrypt security
 │   │   ├── models/                   # SQLAlchemy ORM models (10 core tables)
 │   │   ├── rules/                    # 3-way matching (matching.py) & 8 deterministic rules (engine.py)
-│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py, extraction.py)
+│   │   ├── schemas/                  # Pydantic schemas (auth.py, invoice.py, extraction.py, dashboard.py)
 │   │   ├── services/                 # Storage (local / private Vercel Blob), queue dispatch, extraction (pdfplumber + AI Gateway)
 │   │   ├── workers/                  # Invoice processing lifecycle & Vercel Queues subscriber
 │   │   ├── main.py                   # FastAPI entrypoint
@@ -145,9 +145,7 @@ Creates the `clerk`, `manager`, and `admin` users configured via `SEED_*` variab
 | `POST /invoices/{id}/retry` | Bearer JWT | Reset a `failed` invoice to `uploaded` and re-enqueue processing (`409` if not failed) |
 | `PATCH /invoices/{id}` | Bearer JWT | Correct extracted fields/lines, audit old/new values, and immediately re-run all 8 rules (`409` if approved/rejected) |
 | `POST /invoices/{id}/decision` | Bearer JWT | Record `approved` / `rejected` (manager/admin) or `on_hold` (any role) with optional note and audit entry |
-
-### Planned Endpoints (Phase 7)
-- `GET /dashboard/summary` — aggregate metrics
+| `GET /dashboard/summary` | Bearer JWT | Exact DB aggregates: processed counts, open money at risk, rule breakdown, status distribution, and top 5 problem suppliers |
 
 ---
 
