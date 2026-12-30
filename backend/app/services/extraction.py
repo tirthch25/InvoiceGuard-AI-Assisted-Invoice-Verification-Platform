@@ -143,22 +143,38 @@ def verify_grounding(
     return missing, ungrounded
 
 
-def _resolve_gateway_token() -> str:
+GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+
+def _resolve_llm_config() -> tuple[str, str, str]:
+    """Return (base_url, api_key, model) supporting Gemini direct, Vercel AI Gateway, or Ollama."""
     settings = get_settings()
-    return (settings.ai_gateway_api_key or settings.vercel_oidc_token).strip()
+    gateway_model = settings.ai_gateway_model.strip()
+    gateway_token = (settings.ai_gateway_api_key or settings.vercel_oidc_token).strip()
+    gemini_key = settings.gemini_api_key.strip()
+
+    if gateway_model and (
+        gateway_token
+        or "localhost" in settings.ai_gateway_base_url
+        or "127.0.0.1" in settings.ai_gateway_base_url
+    ):
+        return settings.ai_gateway_base_url.rstrip("/"), gateway_token, gateway_model
+
+    if gemini_key:
+        return GEMINI_OPENAI_BASE_URL, gemini_key, settings.gemini_model.strip() or "gemini-2.5-flash"
+
+    return settings.ai_gateway_base_url.rstrip("/"), gateway_token, gateway_model
 
 
 async def call_llm_extractor(
     messages: list[dict[str, Any]],
 ) -> tuple[str, str]:
-    """Call Vercel AI Gateway (or compatible Ollama /v1 endpoint) and return (content, model)."""
+    """Call Gemini (direct), Vercel AI Gateway, or Ollama /v1 and return (content, model)."""
     settings = get_settings()
-    model = settings.ai_gateway_model.strip()
+    base_url, token, model = _resolve_llm_config()
     if not model:
-        raise RuntimeError("AI_GATEWAY_MODEL is not configured.")
+        raise RuntimeError("No LLM model configured (set GEMINI_API_KEY or AI_GATEWAY_MODEL).")
 
-    token = _resolve_gateway_token()
-    base_url = settings.ai_gateway_base_url.rstrip("/")
     headers: dict[str, str] = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -196,15 +212,15 @@ async def extract_invoice_fields(
         except Exception as exc:
             warnings.append(f"PDF text extraction failed ({type(exc).__name__}): sending to manual review.")
 
-    model_configured = bool(settings.ai_gateway_model.strip())
-    is_local_ollama = "localhost" in settings.ai_gateway_base_url or "127.0.0.1" in settings.ai_gateway_base_url
-    auth_configured = bool(_resolve_gateway_token()) or is_local_ollama
+    base_url, token, model_name = _resolve_llm_config()
+    is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
+    auth_configured = bool(token) or is_local_ollama
 
     if is_pdf and len(source_text) < settings.extraction_min_text_chars:
         warnings.append("PDF has little or no embedded text (likely scanned).")
 
-    if not model_configured or not auth_configured:
-        warnings.append("LLM extraction skipped: AI_GATEWAY_MODEL or auth token not configured.")
+    if not model_name or not auth_configured:
+        warnings.append("LLM extraction skipped: GEMINI_API_KEY or AI_GATEWAY_MODEL not configured.")
         return ExtractionResult(
             data=None,
             method="pdf_text_only" if source_text else "skipped",

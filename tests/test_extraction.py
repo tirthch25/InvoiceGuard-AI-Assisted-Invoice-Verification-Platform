@@ -58,6 +58,22 @@ def test_parse_llm_json_coerces_money_to_decimal_and_strips_fences() -> None:
     assert parsed.lines[0].unit_price == Decimal("120.05")
 
 
+def test_resolve_llm_config_supports_gemini_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AI_GATEWAY_MODEL", "")
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "")
+    monkeypatch.setenv("VERCEL_OIDC_TOKEN", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    get_settings.cache_clear()
+    try:
+        base_url, token, model = extraction_module._resolve_llm_config()
+        assert base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+        assert token == "fake-gemini-key"
+        assert model == "gemini-2.5-flash"
+    finally:
+        get_settings.cache_clear()
+
+
 def test_parse_llm_json_rejects_bad_data() -> None:
     with pytest.raises((ValueError, ValidationError)):
         parse_llm_json('{"total_amount": "not-a-number", "lines": []}')
