@@ -12,6 +12,7 @@ venv
 node_modules
 uploads
 backend/uploads
+Batch 1
 data
 evaluation
 tests

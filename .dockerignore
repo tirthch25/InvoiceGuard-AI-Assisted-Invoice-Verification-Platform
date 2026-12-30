@@ -12,6 +12,7 @@ backend/.venv
 venv
 node_modules
 uploads
+Batch 1
 data/output
 evaluation/outputs
 INVOICEGUARD_PROJECT_REPORT.md
