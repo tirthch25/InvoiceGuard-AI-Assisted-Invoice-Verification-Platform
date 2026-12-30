@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     ai_gateway_api_key: str = ""
     ai_gateway_model: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     vercel_oidc_token: str = ""
     ai_request_timeout_seconds: float = 45.0
     extraction_min_text_chars: int = 30

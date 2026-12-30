@@ -161,7 +161,7 @@ def _resolve_llm_config() -> tuple[str, str, str]:
         return settings.ai_gateway_base_url.rstrip("/"), gateway_token, gateway_model
 
     if gemini_key:
-        return GEMINI_OPENAI_BASE_URL, gemini_key, settings.gemini_model.strip() or "gemini-2.5-flash"
+        return GEMINI_OPENAI_BASE_URL, gemini_key, settings.gemini_model.strip() or "gemini-3.5-flash-lite"
 
     return settings.ai_gateway_base_url.rstrip("/"), gateway_token, gateway_model
 

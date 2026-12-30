@@ -130,7 +130,7 @@ Default local host ports (bound to `127.0.0.1` only):
 Override ports in `.env` (`POSTGRES_PORT`, `REDIS_PORT`, `API_PORT`) if any conflict with other local apps.
 
 ### AI Extraction Env Vars (Optional until enabled)
-- **Option 1 (direct Gemini API key):** set `GEMINI_API_KEY` (from Google AI Studio) and `GEMINI_MODEL=gemini-2.5-flash` in `.env` (or in Vercel Environment Variables as a Secret).
+- **Option 1 (direct Gemini API key):** set `GEMINI_API_KEY` (from Google AI Studio) and `GEMINI_MODEL=gemini-3.5-flash-lite` in `.env` (or in Vercel Environment Variables as a Secret).
 - **Option 2 (Vercel AI Gateway):** set `AI_GATEWAY_MODEL` (e.g., `google/gemini-2.5-flash` or `openai/gpt-4o-mini`). On Vercel, OIDC authentication (`VERCEL_OIDC_TOKEN`) is injected automatically.
 - **Option 3 (offline local Ollama):** set `AI_GATEWAY_BASE_URL=http://localhost:11434/v1` and `AI_GATEWAY_MODEL=<your-ollama-model>`.
 

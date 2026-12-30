@@ -63,13 +63,13 @@ def test_resolve_llm_config_supports_gemini_api_key(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("AI_GATEWAY_API_KEY", "")
     monkeypatch.setenv("VERCEL_OIDC_TOKEN", "")
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
-    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     get_settings.cache_clear()
     try:
         base_url, token, model = extraction_module._resolve_llm_config()
         assert base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
         assert token == "fake-gemini-key"
-        assert model == "gemini-2.5-flash"
+        assert model == "gemini-3.5-flash-lite"
     finally:
         get_settings.cache_clear()
 
