@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from app.core.security import create_access_token, hash_password
@@ -81,6 +81,7 @@ def _make_invoice(
     total: Decimal | None = Decimal("250.00"),
     lines: list[tuple[str | None, str, Decimal, Decimal, Decimal]] | None = None,
     status: InvoiceStatus = InvoiceStatus.NEEDS_REVIEW,
+    created_at: datetime | None = None,
 ) -> Invoice:
     inv = Invoice(
         vendor_id=vendor_id,
@@ -96,6 +97,8 @@ def _make_invoice(
         file_path=f"{inv_num or 'missing'}.pdf",
         file_hash=file_hash,
     )
+    if created_at is not None:
+        inv.created_at = created_at
     for code, desc, qty, price, ltot in lines or [
         ("HW-1001", "Hex Bolt M10 x 40mm Stainless Steel (Box of 100)", Decimal("10"), Decimal("25.00"), Decimal("250.00"))
     ]:
@@ -358,3 +361,192 @@ def test_decision_rbac_lifecycle_and_audit_log(client: TestClient, db_session: S
         client.post(f"/invoices/{inv.id}/decision", headers=mgr_headers, json={"decision": "rejected"}).status_code
         == 409
     )
+
+
+def test_rechecking_earlier_invoice_ignores_later_duplicates_and_tiebreaks_by_id(db_session: Session) -> None:
+    vendor, po, _ = _seed_po_and_grn(db_session, po_number="PO-2026-401")
+    same_ts = datetime(2026, 12, 10, 9, 0, 0, tzinfo=timezone.utc)
+
+    inv_a = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-A",
+        inv_date=date(2026, 12, 5),
+        file_hash="1" * 64,
+        created_at=same_ts,
+    )
+    assert run_and_save_flags(db_session, inv_a) == []
+    db_session.commit()
+
+    # Exact duplicate uploaded at the exact same timestamp (higher id)
+    inv_b = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-A",
+        inv_date=date(2026, 12, 5),
+        file_hash="1" * 64,
+        created_at=same_ts,
+    )
+    # Near duplicate uploaded later
+    inv_c = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-C",
+        inv_date=date(2026, 12, 7),
+        file_hash="2" * 64,
+        created_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=timezone.utc),
+    )
+
+    assert [f.rule for f in run_and_save_flags(db_session, inv_b)] == ["exact_duplicate"]
+    assert [f.rule for f in run_and_save_flags(db_session, inv_c)] == ["near_duplicate"]
+    db_session.commit()
+
+    # Re-checking A must keep A clean; B and C remain flagged
+    assert run_and_save_flags(db_session, inv_a) == []
+    assert [f.rule for f in run_and_save_flags(db_session, inv_b)] == ["exact_duplicate"]
+    assert [f.rule for f in run_and_save_flags(db_session, inv_c)] == ["near_duplicate"]
+
+
+def test_rechecking_earlier_invoice_ignores_later_partial_quantity_bills(db_session: Session) -> None:
+    vendor, po, _ = _seed_po_and_grn(
+        db_session,
+        po_number="PO-2026-402",
+        ordered_qty=Decimal("20"),
+        received_qty=Decimal("15"),
+    )
+    inv_a = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-QA",
+        inv_date=date(2026, 12, 1),
+        file_hash="3" * 64,
+        subtotal=Decimal("250.00"),
+        total=Decimal("250.00"),
+        lines=[("HW-1001", "Hex Bolt M10", Decimal("10"), Decimal("25.00"), Decimal("250.00"))],
+        created_at=datetime(2026, 12, 10, 9, 0, 0, tzinfo=timezone.utc),
+    )
+    assert run_and_save_flags(db_session, inv_a) == []
+    db_session.commit()
+
+    inv_b = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-QB",
+        inv_date=date(2026, 12, 20),
+        file_hash="4" * 64,
+        subtotal=Decimal("200.00"),
+        total=Decimal("200.00"),
+        lines=[("HW-1001", "Hex Bolt M10", Decimal("8"), Decimal("25.00"), Decimal("200.00"))],
+        created_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    flags_b = run_and_save_flags(db_session, inv_b)
+    db_session.commit()
+    assert [f.rule for f in flags_b] == ["quantity"]
+    assert flags_b[0].amount_at_risk == Decimal("75.00")
+
+    # Re-checking A must not count later invoice B against the GRN
+    assert run_and_save_flags(db_session, inv_a) == []
+    # Re-checking B still catches the 3-unit overbill
+    flags_b_again = run_and_save_flags(db_session, inv_b)
+    assert [f.rule for f in flags_b_again] == ["quantity"]
+    assert flags_b_again[0].amount_at_risk == Decimal("75.00")
+
+
+def test_rejected_and_failed_invoices_do_not_block_or_count_against_later_uploads(db_session: Session) -> None:
+    vendor, po, _ = _seed_po_and_grn(
+        db_session,
+        po_number="PO-2026-403",
+        ordered_qty=Decimal("10"),
+        received_qty=Decimal("10"),
+    )
+    inv_rejected = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-DUP-OK",
+        file_hash="5" * 64,
+        status=InvoiceStatus.REJECTED,
+        created_at=datetime(2026, 12, 10, 8, 0, 0, tzinfo=timezone.utc),
+    )
+    run_and_save_flags(db_session, inv_rejected)
+
+    inv_failed = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-DUP-OK",
+        file_hash="5" * 64,
+        status=InvoiceStatus.FAILED,
+        created_at=datetime(2026, 12, 10, 9, 0, 0, tzinfo=timezone.utc),
+    )
+    db_session.commit()
+
+    # Uploading the same valid invoice after rejected & failed attempts must be clean
+    inv_clean = _make_invoice(
+        db_session,
+        vendor_id=vendor.id,
+        po_id=po.id,
+        inv_num="INV-DUP-OK",
+        file_hash="5" * 64,
+        status=InvoiceStatus.NEEDS_REVIEW,
+        created_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    assert run_and_save_flags(db_session, inv_clean) == []
+    assert inv_failed.status == InvoiceStatus.FAILED
+
+    # Rejected and failed invoices also must not consume GRN quantity for a later valid bill
+    vendor2, po2, _ = _seed_po_and_grn(
+        db_session,
+        po_number="PO-2026-404",
+        ordered_qty=Decimal("10"),
+        received_qty=Decimal("10"),
+    )
+    rej_q = _make_invoice(
+        db_session,
+        vendor_id=vendor2.id,
+        po_id=po2.id,
+        inv_num="INV-RQ-1",
+        inv_date=date(2026, 12, 1),
+        file_hash="6" * 64,
+        subtotal=Decimal("250.00"),
+        total=Decimal("250.00"),
+        lines=[("HW-1001", "Hex Bolt M10", Decimal("10"), Decimal("25.00"), Decimal("250.00"))],
+        status=InvoiceStatus.REJECTED,
+        created_at=datetime(2026, 12, 10, 8, 0, 0, tzinfo=timezone.utc),
+    )
+    run_and_save_flags(db_session, rej_q)
+    fail_q = _make_invoice(
+        db_session,
+        vendor_id=vendor2.id,
+        po_id=po2.id,
+        inv_num="INV-FQ-1",
+        inv_date=date(2026, 12, 2),
+        file_hash="7" * 64,
+        subtotal=Decimal("250.00"),
+        total=Decimal("250.00"),
+        lines=[("HW-1001", "Hex Bolt M10", Decimal("10"), Decimal("25.00"), Decimal("250.00"))],
+        status=InvoiceStatus.FAILED,
+        created_at=datetime(2026, 12, 10, 9, 0, 0, tzinfo=timezone.utc),
+    )
+    run_and_save_flags(db_session, fail_q)
+    db_session.commit()
+
+    valid_q = _make_invoice(
+        db_session,
+        vendor_id=vendor2.id,
+        po_id=po2.id,
+        inv_num="INV-VQ-1",
+        inv_date=date(2026, 12, 20),
+        file_hash="8" * 64,
+        subtotal=Decimal("250.00"),
+        total=Decimal("250.00"),
+        lines=[("HW-1001", "Hex Bolt M10", Decimal("10"), Decimal("25.00"), Decimal("250.00"))],
+        status=InvoiceStatus.NEEDS_REVIEW,
+        created_at=datetime(2026, 12, 10, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    assert run_and_save_flags(db_session, valid_q) == []

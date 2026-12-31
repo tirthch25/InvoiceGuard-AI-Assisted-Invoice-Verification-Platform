@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
@@ -18,6 +18,19 @@ from app.models.purchase_order import PurchaseOrder
 from app.rules.matching import EmbeddingFn, match_invoice_line, normalize_code
 
 TWO_PLACES = Decimal("0.01")
+EXCLUDED_PRIOR_STATUSES = (InvoiceStatus.REJECTED, InvoiceStatus.FAILED)
+
+
+def _earlier_active_invoices_filter(invoice: Invoice) -> tuple:
+    """Select active invoices uploaded strictly before `invoice` by (created_at, id)."""
+    return (
+        Invoice.id != invoice.id,
+        Invoice.status.not_in(EXCLUDED_PRIOR_STATUSES),
+        or_(
+            Invoice.created_at < invoice.created_at,
+            and_(Invoice.created_at == invoice.created_at, Invoice.id < invoice.id),
+        ),
+    )
 
 
 def _money(val: Decimal | None) -> Decimal:
@@ -40,9 +53,10 @@ def _check_duplicates(
     near_days: int,
 ) -> list[RuleFlag]:
     """Check exact duplicate (file hash or vendor+invoice#) and near duplicate (vendor+total+close date)."""
-    other_stmt = select(Invoice).where(
-        Invoice.id != invoice.id,
-        Invoice.status != InvoiceStatus.REJECTED,
+    other_stmt = (
+        select(Invoice)
+        .where(*_earlier_active_invoices_filter(invoice))
+        .order_by(Invoice.created_at.asc(), Invoice.id.asc())
     )
     others = db.scalars(other_stmt).all()
 
@@ -168,9 +182,9 @@ def _sum_prior_billed_by_po_line(db: Session, invoice: Invoice, po_id: int) -> d
         .options(selectinload(Invoice.lines), selectinload(Invoice.flags))
         .where(
             Invoice.po_id == po_id,
-            Invoice.id != invoice.id,
-            Invoice.status != InvoiceStatus.REJECTED,
+            *_earlier_active_invoices_filter(invoice),
         )
+        .order_by(Invoice.created_at.asc(), Invoice.id.asc())
     ).all()
 
     prior: dict[int, Decimal] = {}
