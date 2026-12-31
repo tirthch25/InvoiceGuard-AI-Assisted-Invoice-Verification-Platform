@@ -27,12 +27,16 @@ Regex breaks on varied layouts, while letting an LLM handle math or approvals cr
 
 ---
 
-## Screenshots & Demo
+## Live Demo & Screenshots
 
 - **Live Web App:** https://invoiceguard-rho.vercel.app *(React 19 + FastAPI on Vercel Services · Neon Postgres · private Vercel Blob · `gemini-3.5-flash-lite`)*
 - **Interactive API Docs:** https://invoiceguard-rho.vercel.app/api/docs
-- **Public Demo Account (`clerk` role, synthetic data only):** `test@invoiceguard.local` / `test@ABC#`
 - **Sample External PDFs:** [High-Quality OCR-Ready Invoice PDFs (Kaggle)](https://www.kaggle.com/datasets/devp1866/high-quality-ocr-ready-invoice-pdfs) *(external bills without a matching PO/vendor will rightly flag `missing_po` / `low_confidence`)*
+
+### Public Demo Account (`clerk` role — synthetic data only)
+- **Email:** `test@invoiceguard.local`
+- **Password:** `test@ABC#`
+- *Permissions:* View Dashboard, upload invoices (capped at `5` files/request, `20`/day), inspect/edit extracted fields, re-run checks, and place invoices **On Hold**. Cannot approve/reject or open the Admin Panel.
 
 > *Screenshots and a short walkthrough video are planned for `docs/assets/` (Login, Invoice Queue, Side-by-Side Review, and Dashboard).*
 
