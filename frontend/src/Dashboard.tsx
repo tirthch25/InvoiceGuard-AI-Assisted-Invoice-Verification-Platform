@@ -52,7 +52,7 @@ export function Dashboard() {
         <div>
           <h1 className="page-title">Dashboard</h1>
           <p className="page-subtitle">
-            Live database totals — open money at risk excludes approved and rejected invoices.
+            Live database totals — open money at risk is deduplicated per invoice and excludes approved and rejected invoices.
           </p>
         </div>
         <button className="btn btn-secondary" onClick={() => void load()} disabled={loading}>
@@ -108,9 +108,12 @@ export function Dashboard() {
             {/* Flags by Rule */}
             <div className="card">
               <div className="card-header">
-                <h2 className="card-title">Flags by Rule</h2>
+                <h2 className="card-title">Flags by Rule (overlapping)</h2>
               </div>
               <div className="card-body">
+                <p style={{ margin: '0 0 12px', color: '#64748b', fontSize: 12.5 }}>
+                  Totals per rule may overlap when a single invoice triggers multiple flags.
+                </p>
                 {data.by_rule.length === 0 ? (
                   <p style={{ margin: 0, color: '#64748b', fontSize: 13.5 }}>No rule flags recorded yet.</p>
                 ) : (

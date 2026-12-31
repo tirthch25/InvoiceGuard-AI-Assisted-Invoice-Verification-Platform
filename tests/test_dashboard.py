@@ -98,3 +98,88 @@ def test_dashboard_summary_matches_database_totals(client: TestClient, db_sessio
     assert data["top_problem_suppliers"][0]["flagged_invoices"] == 2
     assert data["top_problem_suppliers"][0]["amount_at_risk"] == "250.00"
     assert data["top_problem_suppliers"][1]["vendor_name"] == "Beta Packaging"
+
+
+def test_dashboard_deduplicates_money_at_risk_per_invoice(client: TestClient, db_session: Session) -> None:
+    user = User(email="dedup@invoiceguard.local", password_hash=hash_password("pw"), role=UserRole.MANAGER)
+    db_session.add(user)
+    db_session.flush()
+    headers = {"Authorization": f"Bearer {create_access_token(str(user.id), user.role.value)}"}
+
+    vendor_cap = Vendor(name="Gamma Parts", tax_id="TX-G1")
+    vendor_whole = Vendor(name="Delta Tools", tax_id="TX-D1")
+    db_session.add_all([vendor_cap, vendor_whole])
+    db_session.flush()
+
+    # Unknown supplier $250 invoice: missing_po ($250) + low_confidence ($250) -> $250 (not $500)
+    inv_unknown = Invoice(
+        vendor_id=None,
+        total_amount=Decimal("250.00"),
+        status=InvoiceStatus.NEEDS_REVIEW,
+        original_filename="unknown.pdf",
+        file_path="unknown.pdf",
+        file_hash="a" * 64,
+    )
+    # $200 invoice with partial flags summing to $270 -> capped at invoice total $200
+    inv_capped = Invoice(
+        vendor_id=vendor_cap.id,
+        total_amount=Decimal("200.00"),
+        status=InvoiceStatus.NEEDS_REVIEW,
+        original_filename="capped.pdf",
+        file_path="capped.pdf",
+        file_hash="b" * 64,
+    )
+    # $250 invoice with whole-invoice flag ($250) + partial flag ($29) -> largest flag $250
+    inv_whole_plus_partial = Invoice(
+        vendor_id=vendor_whole.id,
+        total_amount=Decimal("250.00"),
+        status=InvoiceStatus.ON_HOLD,
+        original_filename="whole.pdf",
+        file_path="whole.pdf",
+        file_hash="c" * 64,
+    )
+    # $100 invoice with partial flag $25 -> $25 (sanity check normal case)
+    inv_partial = Invoice(
+        vendor_id=vendor_cap.id,
+        total_amount=Decimal("100.00"),
+        status=InvoiceStatus.NEEDS_REVIEW,
+        original_filename="partial.pdf",
+        file_path="partial.pdf",
+        file_hash="d" * 64,
+    )
+    db_session.add_all([inv_unknown, inv_capped, inv_whole_plus_partial, inv_partial])
+    db_session.flush()
+
+    db_session.add_all(
+        [
+            Flag(invoice_id=inv_unknown.id, rule="missing_po", amount_at_risk=Decimal("250.00")),
+            Flag(invoice_id=inv_unknown.id, rule="low_confidence", amount_at_risk=Decimal("250.00")),
+            Flag(invoice_id=inv_capped.id, rule="price", amount_at_risk=Decimal("150.00")),
+            Flag(invoice_id=inv_capped.id, rule="unknown_item", amount_at_risk=Decimal("120.00")),
+            Flag(invoice_id=inv_whole_plus_partial.id, rule="missing_po", amount_at_risk=Decimal("250.00")),
+            Flag(invoice_id=inv_whole_plus_partial.id, rule="arithmetic", amount_at_risk=Decimal("29.00")),
+            Flag(invoice_id=inv_partial.id, rule="price", amount_at_risk=Decimal("25.00")),
+        ]
+    )
+    db_session.commit()
+
+    resp = client.get("/dashboard/summary", headers=headers)
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Overall open money at risk: 250 + 200 + 250 + 25 = 725.00 (NOT 1074.00)
+    assert data["total_money_at_risk"] == "725.00"
+
+    # Per-supplier totals are also deduplicated per invoice
+    by_supplier = {s["vendor_name"]: s["amount_at_risk"] for s in data["top_problem_suppliers"]}
+    assert by_supplier["Unmatched Vendor"] == "250.00"
+    assert by_supplier["Delta Tools"] == "250.00"
+    assert by_supplier["Gamma Parts"] == "225.00"  # 200 (capped) + 25
+
+    # Per-rule breakdown still shows each rule's overlapping total
+    by_rule = {r["rule"]: r["amount_at_risk"] for r in data["by_rule"]}
+    assert by_rule["missing_po"] == "500.00"
+    assert by_rule["low_confidence"] == "250.00"
+    assert by_rule["price"] == "175.00"
+    assert by_rule["unknown_item"] == "120.00"
+    assert by_rule["arithmetic"] == "29.00"

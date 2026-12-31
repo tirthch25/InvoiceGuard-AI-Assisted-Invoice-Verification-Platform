@@ -1,7 +1,8 @@
-"""Dashboard aggregation endpoint matching PostgreSQL/SQLite totals directly."""
+"""Dashboard aggregation endpoint with per-invoice deduplicated money at risk."""
 
 from __future__ import annotations
 
+from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends
@@ -31,6 +32,15 @@ _OPEN_RISK_STATUSES = (
     InvoiceStatus.UPLOADED,
     InvoiceStatus.PROCESSING,
 )
+# Rules whose flag amount represents the entire invoice total (never sum two together)
+_WHOLE_INVOICE_RULES = frozenset(
+    {
+        "exact_duplicate",
+        "near_duplicate",
+        "missing_po",
+        "low_confidence",
+    }
+)
 
 
 def _money(val: Decimal | None) -> Decimal:
@@ -39,12 +49,31 @@ def _money(val: Decimal | None) -> Decimal:
     return Decimal(val).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _invoice_money_at_risk(
+    total_amount: Decimal | None,
+    flags: list[tuple[str, Decimal]],
+) -> Decimal:
+    """Compute non-double-counted money at risk for a single invoice."""
+    if not flags:
+        return Decimal("0.00")
+
+    amounts = [_money(amount) for _, amount in flags]
+    has_whole_invoice_flag = any(rule in _WHOLE_INVOICE_RULES for rule, _ in flags)
+    if has_whole_invoice_flag:
+        return max(amounts)
+
+    summed = sum(amounts, Decimal("0.00"))
+    if total_amount is None:
+        return _money(summed)
+    return _money(min(_money(total_amount), summed))
+
+
 @router.get("/summary", response_model=DashboardSummaryResponse)
 def get_dashboard_summary(
     _current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DashboardSummaryResponse:
-    """Return exact aggregate invoice counts, money at risk, rule breakdown, and top problem suppliers."""
+    """Return aggregate invoice counts, deduplicated money at risk, overlapping rule totals, and top suppliers."""
     total_invoices = db.scalar(select(func.count(Invoice.id))) or 0
 
     status_rows = db.execute(select(Invoice.status, func.count(Invoice.id)).group_by(Invoice.status)).all()
@@ -61,17 +90,46 @@ def get_dashboard_summary(
     total_flags = db.scalar(select(func.count(Flag.id))) or 0
     total_flagged_invoices = db.scalar(select(func.count(func.distinct(Flag.invoice_id)))) or 0
 
-    # Money at risk counts open (unresolved) flags on invoices not yet approved/rejected
-    open_risk_raw = db.scalar(
-        select(func.coalesce(func.sum(Flag.amount_at_risk), 0))
+    # Fetch flagged invoices + flags once to compute deduplicated risk per invoice
+    flagged_rows = db.execute(
+        select(
+            Flag.invoice_id,
+            Flag.rule,
+            Flag.amount_at_risk,
+            Flag.resolved,
+            Invoice.status,
+            Invoice.total_amount,
+            Vendor.id,
+            Vendor.name,
+        )
+        .select_from(Flag)
         .join(Invoice, Flag.invoice_id == Invoice.id)
-        .where(
-            Flag.resolved.is_(False),
-            Invoice.status.in_(_OPEN_RISK_STATUSES),
+        .outerjoin(Vendor, Invoice.vendor_id == Vendor.id)
+    ).all()
+
+    open_flags_by_invoice: dict[int, list[tuple[str, Decimal]]] = defaultdict(list)
+    all_flags_by_invoice: dict[int, list[tuple[str, Decimal]]] = defaultdict(list)
+    invoice_meta: dict[int, tuple[Decimal | None, int | None, str]] = {}
+
+    for inv_id, rule, amount, resolved, status, inv_total, vendor_id, vendor_name in flagged_rows:
+        amt = _money(amount)
+        all_flags_by_invoice[inv_id].append((rule, amt))
+        invoice_meta[inv_id] = (inv_total, vendor_id, vendor_name or "Unmatched Vendor")
+        status_enum = status if isinstance(status, InvoiceStatus) else InvoiceStatus(status)
+        if not resolved and status_enum in _OPEN_RISK_STATUSES:
+            open_flags_by_invoice[inv_id].append((rule, amt))
+
+    total_money_at_risk = _money(
+        sum(
+            (
+                _invoice_money_at_risk(invoice_meta[inv_id][0], flags)
+                for inv_id, flags in open_flags_by_invoice.items()
+            ),
+            Decimal("0.00"),
         )
     )
-    total_money_at_risk = _money(open_risk_raw)
 
+    # Per-rule breakdown intentionally preserves each rule's overlapping total
     rule_rows = db.execute(
         select(
             Flag.rule,
@@ -92,30 +150,38 @@ def get_dashboard_summary(
         for rule, cnt, inv_cnt, risk in rule_rows
     ]
 
-    supplier_rows = db.execute(
-        select(
-            Vendor.id,
-            Vendor.name,
-            func.count(func.distinct(Flag.invoice_id)),
-            func.count(Flag.id),
-            func.coalesce(func.sum(Flag.amount_at_risk), 0),
+    # Top suppliers sum deduplicated risk per invoice
+    supplier_stats: dict[tuple[int | None, str], dict[str, int | Decimal]] = {}
+    for inv_id, flags in all_flags_by_invoice.items():
+        inv_total, vendor_id, vendor_name = invoice_meta[inv_id]
+        key = (vendor_id, vendor_name)
+        entry = supplier_stats.setdefault(
+            key,
+            {"flagged_invoices": 0, "flag_count": 0, "amount_at_risk": Decimal("0.00")},
         )
-        .select_from(Flag)
-        .join(Invoice, Flag.invoice_id == Invoice.id)
-        .outerjoin(Vendor, Invoice.vendor_id == Vendor.id)
-        .group_by(Vendor.id, Vendor.name)
-        .order_by(func.coalesce(func.sum(Flag.amount_at_risk), 0).desc(), func.count(Flag.id).desc())
-        .limit(5)
-    ).all()
+        entry["flagged_invoices"] = int(entry["flagged_invoices"]) + 1
+        entry["flag_count"] = int(entry["flag_count"]) + len(flags)
+        entry["amount_at_risk"] = _money(
+            Decimal(entry["amount_at_risk"]) + _invoice_money_at_risk(inv_total, flags)
+        )
+
+    sorted_suppliers = sorted(
+        supplier_stats.items(),
+        key=lambda item: (
+            -Decimal(item[1]["amount_at_risk"]),
+            -int(item[1]["flag_count"]),
+            item[0][1],
+        ),
+    )[:5]
     top_problem_suppliers = [
         ProblemSupplier(
-            vendor_id=vid,
-            vendor_name=vname or "Unmatched Vendor",
-            flagged_invoices=inv_cnt,
-            flag_count=flag_cnt,
-            amount_at_risk=_money(risk),
+            vendor_id=vendor_id,
+            vendor_name=vendor_name,
+            flagged_invoices=int(stats["flagged_invoices"]),
+            flag_count=int(stats["flag_count"]),
+            amount_at_risk=_money(Decimal(stats["amount_at_risk"])),
         )
-        for vid, vname, inv_cnt, flag_cnt, risk in supplier_rows
+        for (vendor_id, vendor_name), stats in sorted_suppliers
     ]
 
     return DashboardSummaryResponse(
