@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     app_name: str = "InvoiceGuard API"
     app_env: str = ""
     database_url: str = "postgresql+psycopg://invoiceguard:change_me_local_only@localhost:5432/invoiceguard"
-    redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret_key: str = DEFAULT_JWT_SECRET_KEY
     jwt_algorithm: str = "HS256"

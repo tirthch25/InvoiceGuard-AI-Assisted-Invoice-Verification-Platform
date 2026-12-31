@@ -1,4 +1,4 @@
-"""3-tier invoice line matching: exact code -> fuzzy text -> optional embeddings."""
+"""Invoice line matching: exact code -> fuzzy text (plus an optional unused embedding hook)."""
 
 from __future__ import annotations
 
