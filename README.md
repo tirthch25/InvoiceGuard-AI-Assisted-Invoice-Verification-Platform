@@ -175,7 +175,7 @@ Browser (React 19 + TypeScript + Vite SPA at /)
                       ├── Neon Postgres (+ pgvector)  [10 tables, NUMERIC money]
                       ├── Private Vercel Blob         [invoiceguard-uploads]
                       ├── Gemini 3.5 Flash Lite       [or Vercel AI Gateway / Ollama]
-                      └── pdfplumber + 8-rule engine  [Decimal math, ~13 ms/invoice]
+                      └── pdfplumber + 8-rule engine  [Decimal math, ~18-28 ms/invoice]
 ```
 
 ### Local Development (Docker Compose)
@@ -267,7 +267,7 @@ InvoiceGuard-AI-Assisted-Invoice-Verification-Platform/
 ├── evaluation/
 │   ├── score.py                      # Offline scoring script against CSV answer keys
 │   └── README.md                     # Evaluation usage and measured metrics
-├── tests/                            # Unified pytest suite (42 tests across 10 modules)
+├── tests/                            # Unified pytest suite (43 tests across 10 modules)
 │   ├── conftest.py
 │   ├── test_admin.py
 │   ├── test_auth.py
@@ -412,25 +412,25 @@ backend\.venv\Scripts\python.exe -m evaluation.score --split test
 ```
 
 ### Measured Results (Deterministic Rules Engine)
-> *Evaluated offline using ground-truth extracted fields from `data/output/answer_key/` (fuzzy matcher tuned strictly on `tune`). End-to-end LLM extraction field accuracy is not yet benchmarked.*
+> *Evaluated offline using ground-truth extracted fields from `data/output/answer_key/` (fuzzy matcher tuned strictly on `tune`), with no answer-key hints such as `is_poor_scan` passed to the rules engine. End-to-end LLM extraction field accuracy is not yet benchmarked.*
 
 | Measure | Tune (150) | Held-out Test (50, unseen vendors) |
 |---|---:|---:|
-| Recall (faulty invoices caught) | **100.0%** (`96/96`) | **100.0%** (`32/32`) |
-| Precision (flagged invoices that were real) | **100.0%** (`96/96`) | **96.97%** (`32/33`) |
-| F1 Score | **100.0%** | **98.46%** |
+| Recall (faulty invoices caught) | **96.88%** (`93/96`) | **96.88%** (`31/32`) |
+| Precision (flagged invoices that were real) | **100.0%** (`93/93`) | **96.88%** (`31/32`) |
+| F1 Score | **98.42%** | **96.88%** |
 | Clean False-Positive Rate | **0.0%** (`0/54`) | **5.56%** (`1/18`) |
-| Avg Rule Check Time | `6.72 ms/invoice` | `12.93 ms/invoice` |
-| `pdfplumber` Text Extraction | `114/114 PDFs` (`22.47 ms/PDF`) | `37/37 PDFs` (`23.36 ms/PDF`) |
+| Avg Rule Check Time | `17.81 ms/invoice` | `27.89 ms/invoice` |
+| `pdfplumber` Text Extraction | `114/114 PDFs` (`79.44 ms/PDF`) | `37/37 PDFs` (`83.4 ms/PDF`) |
 
-Per-rule recall on held-out `test` (50): **100%** across all 8 rules; precision **100%** on 6 rules, `80.0%` on `unknown_item` (`1` uncertain match FP), and `75.0%` on `low_confidence` (`1` uncertain match FP).
+Per-rule results on held-out `test` (50): **100%** precision and recall on 6 rules (`price`, `quantity`, `missing_po`, `exact_duplicate`, `near_duplicate`, `arithmetic`); `unknown_item` is `100%` recall / `80.0%` precision (`1` uncertain match FP); `low_confidence` is `66.67%` recall (`2/3`, misses the `1` poor-scan invoice now that the answer-key hint is removed) and `66.67%` precision (`1` uncertain match FP). On `tune` (150), all 3 misses are likewise the poor-scan invoices (`low_confidence` recall `6/9`).
 
 ---
 
 ## Testing & CI
 
 Every push and pull request to `main` runs [GitHub Actions CI](.github/workflows/ci.yml):
-- **Backend job (Python 3.12):** `ruff check .` and `pytest -v` (**42 tests across 10 test modules**)
+- **Backend job (Python 3.12):** `ruff check .` and `pytest -v` (**43 tests across 10 test modules**)
 - **Frontend job (Node 22):** `npm ci` and `npm run build` (`tsc && vite build`)
 
 Run locally:

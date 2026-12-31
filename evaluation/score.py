@@ -201,13 +201,8 @@ def evaluate_split(
             db.add(inv)
             db.flush()
 
-            # Simulate OCR uncertainty for severely degraded poor scans (flagged in ground truth)
-            extraction_warnings = ["degraded_poor_scan"] if row["is_poor_scan"] == "True" else None
-            flags = run_and_save_flags(
-                db,
-                inv,
-                extraction_missing=extraction_warnings,
-            )
+            # Do not pass answer-key labels (such as is_poor_scan) to the rules engine.
+            flags = run_and_save_flags(db, inv)
             db.commit()
 
             expected_set = {r for r in row["expected_rules"].split("|") if r}
