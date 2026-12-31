@@ -18,6 +18,7 @@ from fastapi import (
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.audit_log import AuditLog
@@ -76,6 +77,34 @@ async def upload_invoices(
     """Upload one or more PDF/image invoices and queue background processing."""
     if not files:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No files provided.")
+
+    settings = get_settings()
+    if len(files) > settings.max_files_per_upload:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Too many files in one request (max {settings.max_files_per_upload}).",
+        )
+
+    start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    used_today = (
+        db.scalar(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.user_id == current_user.id,
+                AuditLog.action == "invoice_uploaded",
+                AuditLog.created_at >= start_of_day,
+            )
+        )
+        or 0
+    )
+    if used_today + len(files) > settings.max_uploads_per_user_per_day:
+        remaining = max(0, settings.max_uploads_per_user_per_day - used_today)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Daily upload limit reached ({settings.max_uploads_per_user_per_day} files/user/day). "
+                f"Remaining today: {remaining}."
+            ),
+        )
 
     results: list[InvoiceUploadResponse] = []
     for upload in files:

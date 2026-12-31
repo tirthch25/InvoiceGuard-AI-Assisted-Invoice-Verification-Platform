@@ -160,3 +160,69 @@ def test_worker_failure_and_retry_flow(
 
     # Retrying a non-failed invoice is rejected with 409
     assert client.post(f"/invoices/{inv.id}/retry", headers=headers).status_code == 409
+
+
+def test_upload_enforces_max_files_per_request_and_daily_user_limit(
+    client: TestClient,
+    db_session: Session,
+    phase3_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MAX_FILES_PER_UPLOAD", "2")
+    monkeypatch.setenv("MAX_UPLOADS_PER_USER_PER_DAY", "3")
+    get_settings.cache_clear()
+    try:
+        headers = _auth_headers(db_session, role=UserRole.CLERK)
+
+        # 3 files in a single request exceeds MAX_FILES_PER_UPLOAD=2
+        too_many = client.post(
+            "/invoices",
+            headers=headers,
+            files=[
+                ("files", ("f1.pdf", MINIMAL_PDF, "application/pdf")),
+                ("files", ("f2.pdf", MINIMAL_PDF, "application/pdf")),
+                ("files", ("f3.pdf", MINIMAL_PDF, "application/pdf")),
+            ],
+        )
+        assert too_many.status_code == 400
+        assert "max 2" in too_many.json()["detail"].lower()
+
+        # Upload 2 files (2/3 used today) -> accepted
+        first_batch = client.post(
+            "/invoices",
+            headers=headers,
+            files=[
+                ("files", ("ok1.pdf", MINIMAL_PDF, "application/pdf")),
+                ("files", ("ok2.pdf", MINIMAL_PDF, "application/pdf")),
+            ],
+        )
+        assert first_batch.status_code == 202
+
+        # Upload 2 more (2 + 2 = 4 > 3/day) -> rejected with 429 before saving
+        over_daily = client.post(
+            "/invoices",
+            headers=headers,
+            files=[
+                ("files", ("over1.pdf", MINIMAL_PDF, "application/pdf")),
+                ("files", ("over2.pdf", MINIMAL_PDF, "application/pdf")),
+            ],
+        )
+        assert over_daily.status_code == 429
+
+        # 1 final file (2 + 1 = 3/3 today) -> still accepted
+        last_ok = client.post(
+            "/invoices",
+            headers=headers,
+            files=[("files", ("ok3.pdf", MINIMAL_PDF, "application/pdf"))],
+        )
+        assert last_ok.status_code == 202
+
+        # Next file (4th today) -> rejected with 429
+        blocked = client.post(
+            "/invoices",
+            headers=headers,
+            files=[("files", ("blocked.pdf", MINIMAL_PDF, "application/pdf"))],
+        )
+        assert blocked.status_code == 429
+    finally:
+        get_settings.cache_clear()

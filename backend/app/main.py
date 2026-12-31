@@ -8,10 +8,11 @@ from app.api.dashboard import router as dashboard_router
 from app.api.invoices import router as invoices_router
 from app.api.procurement import router as procurement_router
 from app.api.vendors import router as vendors_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_security_settings
 from app.workers.invoice_worker import register_queue_subscriber
 
 settings = get_settings()
+validate_security_settings(settings)
 
 app = FastAPI(
     title=settings.app_name,

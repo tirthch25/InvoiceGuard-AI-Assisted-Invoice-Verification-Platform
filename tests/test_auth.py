@@ -1,5 +1,7 @@
 """Tests for health check, password hashing, JWT login, and role checks."""
 
+import pytest
+from app.core.config import DEFAULT_JWT_SECRET_KEY, Settings, get_settings, validate_security_settings
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -97,3 +99,52 @@ def test_require_roles_allows_matching_and_denies_other(db_session: Session) -> 
         raise AssertionError("Expected HTTPException(403) for clerk role")
     except HTTPException as exc:
         assert exc.status_code == 403
+
+
+def test_production_refuses_default_or_blank_jwt_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("VERCEL_ENV", raising=False)
+    monkeypatch.delenv("VERCEL", raising=False)
+
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        validate_security_settings(Settings(jwt_secret_key=DEFAULT_JWT_SECRET_KEY, app_env="production"))
+
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        validate_security_settings(Settings(jwt_secret_key="   ", app_env="production"))
+
+    # Strong non-default secret is allowed in production
+    validate_security_settings(Settings(jwt_secret_key="a-real-random-prod-secret-value-123", app_env="production"))
+
+    # Local dev allows default secret
+    validate_security_settings(Settings(jwt_secret_key=DEFAULT_JWT_SECRET_KEY, app_env="development"))
+
+    # Vercel production env also triggers guard
+    monkeypatch.setenv("APP_ENV", "")
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        validate_security_settings(Settings(jwt_secret_key=DEFAULT_JWT_SECRET_KEY))
+
+
+def test_login_rate_limits_repeated_failures(
+    client: TestClient,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.rate_limit import reset_login_rate_limiter
+
+    _create_user(db_session, "limited@invoiceguard.local", "correct-pw", UserRole.CLERK)
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "60")
+    get_settings.cache_clear()
+    reset_login_rate_limiter()
+    try:
+        r1 = client.post("/auth/login", json={"email": "limited@invoiceguard.local", "password": "bad"})
+        r2 = client.post("/auth/login", json={"email": "limited@invoiceguard.local", "password": "bad"})
+        r3 = client.post("/auth/login", json={"email": "limited@invoiceguard.local", "password": "bad"})
+        assert r1.status_code == 401
+        assert r2.status_code == 401
+        assert r3.status_code == 429
+        assert "retry-after" in r3.headers
+    finally:
+        reset_login_rate_limiter()
+        get_settings.cache_clear()
