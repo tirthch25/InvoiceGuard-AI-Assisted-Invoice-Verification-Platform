@@ -204,6 +204,7 @@ def _check_low_confidence(
     uncertain_lines: list[InvoiceLine],
     extraction_missing: list[str] | None = None,
     extraction_ungrounded: list[str] | None = None,
+    manual_verification_reasons: list[str] | None = None,
 ) -> list[RuleFlag]:
     reasons: list[str] = []
 
@@ -222,6 +223,9 @@ def _check_low_confidence(
             reasons.append(tag)
     for field in extraction_ungrounded or []:
         reasons.append(f"ungrounded {field} (not found in source text)")
+    for note in manual_verification_reasons or []:
+        if note not in reasons:
+            reasons.append(note)
     if uncertain_lines:
         reasons.append(f"{len(uncertain_lines)} uncertain line match(es)")
 
@@ -248,6 +252,7 @@ def evaluate_invoice_rules(
     embedding_fn: EmbeddingFn | None = None,
     extraction_missing: list[str] | None = None,
     extraction_ungrounded: list[str] | None = None,
+    manual_verification_reasons: list[str] | None = None,
 ) -> list[RuleFlag]:
     """Run all 8 deterministic verification rules and update line matches on `invoice`."""
     settings = get_settings()
@@ -383,6 +388,7 @@ def evaluate_invoice_rules(
             uncertain_lines=uncertain_lines,
             extraction_missing=extraction_missing,
             extraction_ungrounded=extraction_ungrounded,
+            manual_verification_reasons=manual_verification_reasons,
         )
     )
 
@@ -396,6 +402,7 @@ def run_and_save_flags(
     embedding_fn: EmbeddingFn | None = None,
     extraction_missing: list[str] | None = None,
     extraction_ungrounded: list[str] | None = None,
+    manual_verification_reasons: list[str] | None = None,
 ) -> list[Flag]:
     """Evaluate rules, replace prior flags idempotently, and return saved Flag ORM rows."""
     computed = evaluate_invoice_rules(
@@ -404,6 +411,7 @@ def run_and_save_flags(
         embedding_fn=embedding_fn,
         extraction_missing=extraction_missing,
         extraction_ungrounded=extraction_ungrounded,
+        manual_verification_reasons=manual_verification_reasons,
     )
 
     # Ensure previous flags are replaced cleanly (re-check / retry idempotency)

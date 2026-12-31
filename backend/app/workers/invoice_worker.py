@@ -136,17 +136,24 @@ async def process_invoice(
                         "line_count": len(extraction.data.lines) if extraction.data else 0,
                         "missing_fields": extraction.missing_fields,
                         "ungrounded_fields": extraction.ungrounded_fields,
+                        "requires_manual_verification": extraction.requires_manual_verification,
                         "warnings": extraction.warnings,
                     },
                 )
             )
 
             # Phase 5: run all 8 deterministic 3-way matching rules and save flags.
+            manual_reasons = (
+                ["scanned document requires manual verification"]
+                if extraction.requires_manual_verification
+                else None
+            )
             saved_flags = run_and_save_flags(
                 db,
                 invoice,
                 extraction_missing=extraction.missing_fields,
                 extraction_ungrounded=extraction.ungrounded_fields,
+                manual_verification_reasons=manual_reasons,
             )
 
             invoice.status = InvoiceStatus.NEEDS_REVIEW

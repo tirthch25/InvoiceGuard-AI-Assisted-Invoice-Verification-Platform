@@ -113,3 +113,4 @@ class ExtractionResult(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     ungrounded_fields: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    requires_manual_verification: bool = False

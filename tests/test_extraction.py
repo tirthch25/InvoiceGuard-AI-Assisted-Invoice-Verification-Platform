@@ -223,7 +223,7 @@ async def test_extract_invoice_fields_uses_mocked_llm_and_worker_persists(
     monkeypatch.setattr(
         extraction_module,
         "extract_pdf_text",
-        lambda _bytes: "Acme Supplies TX-ACME-1 PO-2026-101 INV-2026-55 Total $250.00",
+        lambda _bytes: "Acme Supplies TX-ACME-1 PO-2026-101 INV-2026-55 BOLT-1 Steel Bolts 10 @ $25.00 Total $250.00",
     )
 
     try:
@@ -260,5 +260,163 @@ async def test_extract_invoice_fields_uses_mocked_llm_and_worker_persists(
         assert saved.total_amount == Decimal("250.00")
         assert len(saved.lines) == 1
         assert saved.lines[0].item_code == "BOLT-1"
+    finally:
+        get_settings.cache_clear()
+
+
+def test_verify_grounding_checks_line_quantities_and_prices() -> None:
+    extracted = parse_llm_json(
+        json.dumps(
+            {
+                "vendor_name": "Acme Corp",
+                "vendor_tax_id": "TX-1",
+                "po_number": "PO-1",
+                "invoice_number": "INV-1",
+                "invoice_date": "2026-12-05",
+                "total_amount": "1250.50",
+                "lines": [
+                    {
+                        "item_code": "A1",
+                        "description": "Steel Beam",
+                        "quantity": "10.0000",
+                        "unit_price": "120.05",
+                        "line_total": "1200.50",
+                    },
+                    {
+                        "item_code": "B2",
+                        "description": "Bolt Pack",
+                        "quantity": "1",
+                        "unit_price": "10",
+                        "line_total": "50.00",
+                    },
+                ],
+            }
+        )
+    )
+    # Source has 10 (matches 10.0000), 120.05, 1,250.50 — does NOT have standalone 1 or 10.0 (only 10.50 for line 2 price)
+    source = (
+        "Acme Corp TX-1 PO-1 INV-1 2026-12-05 | "
+        "A1 Steel Beam 10 pcs @ $120.05 = $1,200.50 | "
+        "B2 Bolt Pack 10 pcs @ $10.50 | Total $1,250.50"
+    )
+    missing, ungrounded = verify_grounding(extracted, source)
+    assert missing == []
+    # Line 1 qty (10.0000 == 10) & unit_price (120.05) grounded;
+    # Line 2 qty (1 not in source despite "10" appearing) ungrounded;
+    # Line 2 unit_price (10 == 10 in "10 pcs") IS present as a standalone number in text, so test another ungrounded price!
+    assert "line_1.quantity" not in ungrounded
+    assert "line_1.unit_price" not in ungrounded
+    assert "line_2.quantity" in ungrounded
+
+    extracted_bad_price = parse_llm_json(
+        json.dumps(
+            {
+                "vendor_name": "Acme Corp",
+                "vendor_tax_id": "TX-1",
+                "po_number": "PO-1",
+                "invoice_number": "INV-1",
+                "invoice_date": "2026-12-05",
+                "total_amount": "100.00",
+                "lines": [
+                    {
+                        "item_code": "A1",
+                        "description": "Widget",
+                        "quantity": "2",
+                        "unit_price": "50.00",
+                        "line_total": "100.00",
+                    }
+                ],
+            }
+        )
+    )
+    _, ungrounded_price = verify_grounding(
+        extracted_bad_price,
+        "Acme Corp TX-1 PO-1 INV-1 2026-12-05 | Widget qty 2 price 45.00 total 100.00",
+    )
+    assert "line_1.quantity" not in ungrounded_price
+    assert "line_1.unit_price" in ungrounded_price
+
+
+@pytest.mark.anyio
+async def test_image_scan_and_no_text_pdf_flagged_for_manual_verification(
+    tmp_path: Path,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "")
+    monkeypatch.setenv("BLOB_STORE_ID", "")
+    monkeypatch.setenv("AI_GATEWAY_MODEL", "google/gemini-2.5-flash")
+    monkeypatch.setenv("AI_GATEWAY_API_KEY", "test-key-not-real")
+    get_settings.cache_clear()
+
+    vendor = Vendor(name="Scan Co", tax_id="TX-SCAN-1")
+    db_session.add(vendor)
+    db_session.flush()
+    po = PurchaseOrder(
+        po_number="PO-SCAN-1",
+        vendor_id=vendor.id,
+        order_date=date(2026, 12, 1),
+        currency="USD",
+        total_amount=Decimal("100.00"),
+    )
+    db_session.add(po)
+    db_session.commit()
+
+    fake_llm_json = json.dumps(
+        {
+            "vendor_name": "Scan Co",
+            "vendor_tax_id": "TX-SCAN-1",
+            "po_number": "PO-SCAN-1",
+            "invoice_number": "INV-SCAN-1",
+            "invoice_date": "2026-12-05",
+            "currency": "USD",
+            "subtotal": "100.00",
+            "tax_amount": "0.00",
+            "total_amount": "100.00",
+            "lines": [],
+        }
+    )
+
+    async def _fake_call(messages):
+        return fake_llm_json, "google/gemini-2.5-flash"
+
+    monkeypatch.setattr(extraction_module, "call_llm_extractor", _fake_call)
+    monkeypatch.setattr(extraction_module, "extract_pdf_text", lambda _bytes: "")
+
+    try:
+        # 1. Image scan via vision LLM -> flagged for manual verification
+        png_bytes = b"\x89PNG\r\n\x1a\nfake"
+        img_result = await extract_invoice_fields(png_bytes, "image/png")
+        assert img_result.method == "vision_llm"
+        assert img_result.requires_manual_verification is True
+
+        # 2. Scanned PDF with no embedded text -> flagged for manual verification
+        pdf_result = await extract_invoice_fields(b"%PDF-scan", "application/pdf")
+        assert pdf_result.method == "pdf_no_text"
+        assert pdf_result.requires_manual_verification is True
+
+        # 3. Worker creates a low_confidence flag with a clear manual-verification reason
+        scan_path = tmp_path / "scan.png"
+        scan_path.write_bytes(png_bytes)
+        inv = Invoice(
+            original_filename="scan.png",
+            file_path="scan.png",
+            file_hash="9" * 64,
+            status=InvoiceStatus.UPLOADED,
+        )
+        db_session.add(inv)
+        db_session.commit()
+        db_session.refresh(inv)
+
+        test_factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False, future=True)
+        await worker_module.process_invoice(inv.id, session_factory=test_factory)
+        db_session.expire_all()
+
+        saved = db_session.get(Invoice, inv.id)
+        assert saved is not None
+        lc_flags = [f for f in saved.flags if f.rule == "low_confidence"]
+        assert len(lc_flags) == 1
+        assert "manual verification" in (lc_flags[0].actual or "").lower()
     finally:
         get_settings.cache_clear()

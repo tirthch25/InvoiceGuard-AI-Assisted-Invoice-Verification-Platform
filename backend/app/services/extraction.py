@@ -10,7 +10,7 @@ import base64
 import io
 import json
 import re
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import httpx
@@ -46,6 +46,7 @@ SYSTEM_PROMPT = (
 
 _REQUIRED_FIELDS = ("vendor_name", "invoice_number", "invoice_date", "total_amount")
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+_DECIMAL_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9\-_])\d+(?:\.\d+)?(?![A-Za-z0-9\-_])")
 
 
 def extract_pdf_text(file_bytes: bytes) -> str:
@@ -116,6 +117,18 @@ def _normalize_compact(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
+def _extract_decimal_tokens(source_text: str) -> set[Decimal]:
+    """Parse standalone numeric tokens from source text (ignoring thousands commas)."""
+    tokens: set[Decimal] = set()
+    compact = source_text.replace(",", "")
+    for raw in _DECIMAL_TOKEN_RE.findall(compact):
+        try:
+            tokens.add(Decimal(raw))
+        except InvalidOperation:
+            continue
+    return tokens
+
+
 def _amount_in_text(amount: Decimal, source_text: str) -> bool:
     plain = f"{amount:.2f}"
     comma = f"{amount:,.2f}"
@@ -139,6 +152,13 @@ def verify_grounding(
                 ungrounded.append(field)
         if extracted.total_amount is not None and not _amount_in_text(extracted.total_amount, source_text):
             ungrounded.append("total_amount")
+
+        numeric_tokens = _extract_decimal_tokens(source_text)
+        for idx, line in enumerate(extracted.lines, start=1):
+            if line.quantity is not None and line.quantity not in numeric_tokens:
+                ungrounded.append(f"line_{idx}.quantity")
+            if line.unit_price is not None and line.unit_price not in numeric_tokens:
+                ungrounded.append(f"line_{idx}.unit_price")
 
     return missing, ungrounded
 
@@ -206,41 +226,53 @@ async def extract_invoice_fields(
     is_pdf = content_type == "application/pdf"
     source_text = ""
     warnings: list[str] = []
+    pdf_read_failed = False
     if is_pdf:
         try:
             source_text = extract_pdf_text(file_bytes)
         except Exception as exc:
+            pdf_read_failed = True
             warnings.append(f"PDF text extraction failed ({type(exc).__name__}): sending to manual review.")
 
     base_url, token, model_name = _resolve_llm_config()
     is_local_ollama = "localhost" in base_url or "127.0.0.1" in base_url
     auth_configured = bool(token) or is_local_ollama
 
-    if is_pdf and len(source_text) < settings.extraction_min_text_chars:
+    is_scanned_pdf = is_pdf and len(source_text) < settings.extraction_min_text_chars
+    if is_scanned_pdf:
         warnings.append("PDF has little or no embedded text (likely scanned).")
 
     if not model_name or not auth_configured:
         warnings.append("LLM extraction skipped: GEMINI_API_KEY or AI_GATEWAY_MODEL not configured.")
+        requires_manual = (not is_pdf) or is_scanned_pdf or pdf_read_failed
+        if requires_manual:
+            warnings.append("Scanned document: please verify extracted fields manually.")
         return ExtractionResult(
             data=None,
             method="pdf_text_only" if source_text else "skipped",
             source_text=source_text,
             warnings=warnings,
+            requires_manual_verification=requires_manual,
         )
 
+    requires_manual_verification = False
     if source_text and len(source_text) >= settings.extraction_min_text_chars:
         messages = build_extraction_messages(source_text=source_text)
         method = "pdf_text+llm"
     elif not is_pdf:
         messages = build_extraction_messages(image_bytes=file_bytes, image_content_type=content_type)
         method = "vision_llm"
+        requires_manual_verification = True
+        warnings.append("Scanned document: please verify extracted fields manually.")
     else:
         warnings.append("Scanned PDF without text layer cannot be sent as raw image without rasterization.")
+        warnings.append("Scanned document: please verify extracted fields manually.")
         return ExtractionResult(
             data=None,
             method="pdf_no_text",
             source_text=source_text,
             warnings=warnings,
+            requires_manual_verification=True,
         )
 
     raw_output, used_model = await call_llm_extractor(messages)
@@ -260,4 +292,5 @@ async def extract_invoice_fields(
         missing_fields=missing,
         ungrounded_fields=ungrounded,
         warnings=warnings,
+        requires_manual_verification=requires_manual_verification,
     )
